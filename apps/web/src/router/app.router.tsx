@@ -1,0 +1,34 @@
+import { createBrowserRouter } from 'react-router';
+
+import { AppLayout } from '../components/app-layout';
+import { RequireAuth } from '../components/require-auth';
+
+const page = (load: () => Promise<{ default: React.ComponentType }>) => ({
+  lazy: async () => ({ Component: (await load()).default }),
+});
+
+export const appRouter = createBrowserRouter([
+  { path: '/setup', ...page(() => import('../pages/setup.page')) },
+  { path: '/login', ...page(() => import('../pages/login.page')) },
+  {
+    element: <RequireAuth />,
+    children: [
+      {
+        element: <AppLayout />,
+        children: [
+          { index: true, ...page(() => import('../pages/dashboard.page')) },
+          {
+            element: <RequireAuth role="admin" />,
+            children: [
+              {
+                path: 'settings/users',
+                ...page(() => import('../pages/users.page')),
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  },
+  { path: '*', ...page(() => import('../pages/not-found.page')) },
+]);
