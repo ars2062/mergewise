@@ -1,7 +1,8 @@
 import type { FastifyInstance } from 'fastify';
+import type { DataSource } from 'typeorm';
 
 export type HealthRouteOptions = {
-  db: { query: (sql: string) => Promise<unknown> };
+  dataSource: DataSource;
 };
 
 /**
@@ -13,7 +14,7 @@ export const healthRoute = async (
 ) => {
   app.get('/healthz', async (request, reply) => {
     try {
-      await options.db.query('SELECT 1');
+      await options.dataSource.query('SELECT 1');
       return { status: 'ok' };
     } catch (error) {
       request.log.error(error, 'health check failed');

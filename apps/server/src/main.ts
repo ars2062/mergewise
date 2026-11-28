@@ -1,9 +1,19 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { buildApp } from './app.js';
 import { dataSource } from './db/data-source.js';
 import { env } from './env.js';
 import { boss } from './queue/boss.js';
 
-const app = buildApp({ db: dataSource, logger: { level: env.LOG_LEVEL } });
+const webDir = join(import.meta.dirname, '..', 'public');
+
+const app = buildApp({
+  dataSource,
+  logger: { level: env.LOG_LEVEL },
+  trustProxy: env.TRUST_PROXY,
+  webDir: existsSync(webDir) ? webDir : undefined,
+});
 
 boss.on('error', (error) => app.log.error(error, 'queue error'));
 
