@@ -1,0 +1,88 @@
+import { z } from 'zod';
+
+import {
+  nameSchema,
+  nullableTextSchema,
+  nullableUrlSchema,
+} from './form.schema.js';
+
+export const AI_PROVIDER_KINDS = [
+  'openai-compatible',
+  'openai',
+  'azure',
+  'anthropic',
+  'google',
+  'bedrock',
+] as const;
+
+export const aiProviderKindSchema = z.enum(AI_PROVIDER_KINDS);
+
+export type AiProviderKind = z.infer<typeof aiProviderKindSchema>;
+
+/** Kinds that can't work without a base URL (Azure takes `https://<resource>.openai.azure.com/openai`). */
+const NEEDS_BASE_URL: AiProviderKind[] = ['openai-compatible', 'azure'];
+
+/** Kinds that can run without an API key (local servers, AWS credentials from the environment). */
+const API_KEY_OPTIONAL: AiProviderKind[] = ['openai-compatible', 'bedrock'];
+
+export const createAiProviderBodySchema = z
+  .object({
+    name: nameSchema,
+    kind: aiProviderKindSchema,
+    model: z.string().trim().min(1).max(200),
+    baseUrl: nullableUrlSchema,
+    region: nullableTextSchema,
+    apiKey: nullableTextSchema,
+  })
+  .superRefine((value, context) => {
+    if (NEEDS_BASE_URL.includes(value.kind) && !value.baseUrl) {
+      context.addIssue({
+        code: 'custom',
+        path: ['baseUrl'],
+        message: 'This provider needs a base URL',
+      });
+    }
+    if (value.kind === 'bedrock' && !value.region) {
+      context.addIssue({
+        code: 'custom',
+        path: ['region'],
+        message: 'Bedrock needs a region',
+      });
+    }
+    if (!API_KEY_OPTIONAL.includes(value.kind) && !value.apiKey) {
+      context.addIssue({
+        code: 'custom',
+        path: ['apiKey'],
+        message: 'This provider needs an API key',
+      });
+    }
+  });
+
+/** `apiKey`: omit to keep the stored key, `null` to remove it. */
+export const updateAiProviderBodySchema = z.object({
+  name: nameSchema.optional(),
+  model: z.string().trim().min(1).max(200).optional(),
+  baseUrl: nullableUrlSchema.optional(),
+  region: nullableTextSchema.optional(),
+  apiKey: nullableTextSchema.optional(),
+});
+
+export type CreateAiProviderBody = z.input<typeof createAiProviderBodySchema>;
+export type UpdateAiProviderBody = z.input<typeof updateAiProviderBodySchema>;
+
+export type AiProviderDto = {
+  id: string;
+  name: string;
+  kind: AiProviderKind;
+  model: string;
+  baseUrl: string | null;
+  region: string | null;
+  hasApiKey: boolean;
+  createdAt: string;
+};
+
+export type AiProviderTestResultDto = {
+  ok: boolean;
+  latencyMs: number;
+  error?: string;
+};
