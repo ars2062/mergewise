@@ -27,6 +27,9 @@ pnpm dev                     # tsx watch, loads ../../.env
 ## AI providers and SCM
 
 - `createLanguageModel(provider)` (`src/ai/ai-provider.service.ts`) is the only place that turns an `AiProvider` row into an AI SDK model. A new provider kind: add it to `AI_PROVIDER_KINDS` in `@mergewise/shared`, a `case` there, and a row in the web's `AI_PROVIDER_KIND_INFO`.
+- Code hosts go through `ScmProvider` (`src/scm/scm.type.ts`), built with `createScmProvider(connection)`. Never call the GitLab API with `fetch` elsewhere; add a method to the interface and to `GitlabScm` instead.
+- Anchors (`{ path, line }` for added or unchanged lines, `{ path, oldLine }` for deleted ones) are mapped to GitLab positions by `toGitlabPosition`. An anchor outside the diff is a `ScmError` 422, never a silently misplaced comment. Pass the review's `snapshot` (diff refs + changes it read) when posting, so comments land on the diff that was reviewed.
+- GitLab tests stub `fetch` with a fake GitLab (see `gitlab-scm.service.test.ts`) and check the exact request bodies.
 - "Test" endpoints return `{ ok, error? }` with status 200 even when the check fails; only a missing record or a bad request is an HTTP error.
 
 ## Entities and migrations
