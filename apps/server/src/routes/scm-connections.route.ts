@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { requireRole } from '../auth/index.js';
 import { isUniqueViolation } from '../db/db.util.js';
 import { ScmConnection } from '../db/entities/scm-connection.entity.js';
-import { checkGitlabToken } from '../scm/gitlab/gitlab-token.service.js';
+import { checkScmConnection, createScmProvider } from '../scm/index.js';
 
 export type ScmConnectionsRouteOptions = {
   dataSource: DataSource;
@@ -87,12 +87,11 @@ export const scmConnectionsRoute = async (
     const { id } = paramsSchema.parse(request.params);
     const connection = await connections.findOneBy({ id });
     if (!connection) return reply.code(404).send(NOT_FOUND);
-    const { userId, ...result } = await checkGitlabToken(
-      connection.baseUrl,
-      connection.token,
+    const { userId, ...result } = await checkScmConnection(
+      createScmProvider(connection),
     );
     if (userId !== undefined) {
-      connection.botUserId = String(userId);
+      connection.botUserId = userId;
       connection.botUsername = result.username ?? null;
       await connections.save(connection);
     }

@@ -117,7 +117,7 @@ describe('/api/scm-connections', () => {
     });
     expect(response.json()).toEqual({
       ok: false,
-      error: 'GitLab answered 401 for /api/v4/user',
+      error: expect.stringContaining('GitLab answered 401 for GET /api/v4/'),
     });
   });
 });
