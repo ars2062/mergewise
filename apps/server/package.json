@@ -1,0 +1,30 @@
+{
+  "name": "@mergewise/server",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch --env-file-if-exists=../../.env src/main.ts",
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/main.js",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "typeorm": "tsx --env-file-if-exists=../../.env node_modules/typeorm/cli.js",
+    "migration:generate": "pnpm typeorm migration:generate -d src/db/data-source.ts",
+    "migration:run": "pnpm typeorm migration:run -d src/db/data-source.ts",
+    "migration:revert": "pnpm typeorm migration:revert -d src/db/data-source.ts"
+  },
+  "dependencies": {
+    "fastify": "^5.12.8",
+    "pg": "^8.23.1",
+    "pg-boss": "^12.40.0",
+    "reflect-metadata": "^0.2.2",
+    "typeorm": "^1.1.3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.23.1",
+    "tsx": "^4.23.15",
+    "vitest": "^5.1.2"
+  }
+}
