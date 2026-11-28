@@ -30,7 +30,7 @@ src/api/                            # fetch client + TanStack Query hooks
 src/router/app.router.tsx           # routes
 ```
 
-Reuse before you build: check `src/components/` first, then Mantine.
+Reuse before you build: check `src/components/` first, then Mantine. Shared so far: `AppLayout`, `RequireAuth`, `AuthCard`, `EmptyState` (every empty list uses it and says what to do next), `TestResultAlert` + `describe*Test`, `AiProviderForm`, `ScmConnectionForm` (used by both the settings pages and the setup wizard).
 
 ## Component shape
 

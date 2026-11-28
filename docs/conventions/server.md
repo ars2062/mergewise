@@ -16,6 +16,19 @@ pnpm dev                     # tsx watch, loads ../../.env
 2. Add it to `.env.example` (and `docker-compose.yml` when the container needs a different value).
 3. Read it through `env` from `src/env.ts`, never `process.env`.
 
+`SECRET_KEY` (32 bytes, base64) encrypts stored credentials. Losing or changing it makes every stored API key and token unreadable; there's no rotation yet.
+
+## Secrets (API keys, tokens)
+
+- Store them in a column with `transformer: encryptedColumn` (`src/crypto/secret.util.ts`). The entity holds plaintext; the database holds `v1.<iv>.<tag>.<ciphertext>` (AES-256-GCM).
+- Never send them back: DTOs expose `hasApiKey`-style booleans. Update bodies treat an omitted secret as "keep" and `null` as "remove".
+- Test that the raw column doesn't contain the plaintext (see `ai-providers.route.test.ts`).
+
+## AI providers and SCM
+
+- `createLanguageModel(provider)` (`src/ai/ai-provider.service.ts`) is the only place that turns an `AiProvider` row into an AI SDK model. A new provider kind: add it to `AI_PROVIDER_KINDS` in `@mergewise/shared`, a `case` there, and a row in the web's `AI_PROVIDER_KIND_INFO`.
+- "Test" endpoints return `{ ok, error? }` with status 200 even when the check fails; only a missing record or a bad request is an HTTP error.
+
 ## Entities and migrations
 
 - One entity per `src/db/entities/<name>.entity.ts`, exported from `src/db/entities/index.ts`. No globs: TypeORM would load them with Node's own `import()`, which can't run decorators from `.ts` in tests.
@@ -44,7 +57,8 @@ pnpm dev                     # tsx watch, loads ../../.env
 ## Tests
 
 - `pnpm --filter @mergewise/server test` needs Postgres (`docker compose up -d db`). Tests use `<DATABASE_URL>_test` (or `TEST_DATABASE_URL`); the global setup creates it.
-- Call `resetDatabase()` (`src/test/db.util.ts`) in `beforeAll`: it recreates the schema from migrations, so the migrations are tested too. Test files run one at a time.
+- Route tests: `const t = await createTestApp()` (`src/test/app.util.ts`) in `beforeAll` recreates the schema from migrations (so migrations are tested too), creates an admin and gives you `t.inject(...)` with the admin cookie and CSRF header. Pass `cookie: ''` to test as anonymous. Test files run one at a time.
+- Outside calls: mock the model with `MockLanguageModelV4` from `ai/test` (`vi.mock` the service that builds it) and HTTP with `vi.stubGlobal('fetch', …)`. Tests never reach a real provider or GitLab.
 
 ## Queue
 

@@ -13,14 +13,15 @@ This file is a **router**: find your task below and read only the linked doc. Do
 
 ## Decision tree
 
-| I need to…                                          | Read                                            |
-| --------------------------------------------------- | ----------------------------------------------- |
-| Find where something lives / what a package does    | [repository.md](docs/conventions/repository.md) |
-| Create a file, route, entity, job, type, `index.ts` | [code.md](docs/conventions/code.md)             |
-| Add an env var, entity or migration, or a queue job | [server.md](docs/conventions/server.md)         |
-| Protect a route, check a role, write a server test  | [server.md](docs/conventions/server.md#auth)    |
-| Add a page, component, form or API hook             | [web.md](docs/conventions/web.md)               |
-| Name a branch, write a commit, understand the hooks | [git.md](docs/conventions/git.md)               |
-| Know what's inconsistent and pending cleanup        | [todo.md](docs/conventions/todo.md)             |
+| I need to…                                          | Read                                                            |
+| --------------------------------------------------- | --------------------------------------------------------------- |
+| Find where something lives / what a package does    | [repository.md](docs/conventions/repository.md)                 |
+| Create a file, route, entity, job, type, `index.ts` | [code.md](docs/conventions/code.md)                             |
+| Add an env var, entity or migration, or a queue job | [server.md](docs/conventions/server.md)                         |
+| Protect a route, check a role, write a server test  | [server.md](docs/conventions/server.md#auth)                    |
+| Store a secret, add an AI provider kind             | [server.md](docs/conventions/server.md#secrets-api-keys-tokens) |
+| Add a page, component, form or API hook             | [web.md](docs/conventions/web.md)                               |
+| Name a branch, write a commit, understand the hooks | [git.md](docs/conventions/git.md)                               |
+| Know what's inconsistent and pending cleanup        | [todo.md](docs/conventions/todo.md)                             |
 
 Enforced by tooling (don't re-check by hand): unused imports and import order (ESLint; `eslint --fix` on commit), formatting (Prettier on commit), commit messages (`.husky/commit-msg`).

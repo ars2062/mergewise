@@ -22,10 +22,10 @@ The root `Dockerfile` builds the single production image; `docker-compose.yml` r
 
 ## Packages
 
-| Package  | Use it for                                                       | Key exports                                                                                                         |
-| -------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `shared` | Request schemas (zod) and response DTO types for server and web. | `ROLES`, `hasRole`, `loginBodySchema`, `setupBodySchema`, `createUserBodySchema`, `updateUserBodySchema`, `UserDto` |
+| Package  | Use it for                                                       | Key exports                                                                                                                                                                                                            |
+| -------- | ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `shared` | Request schemas (zod) and response DTO types for server and web. | `ROLES`, `hasRole`, user/auth schemas, `AI_PROVIDER_KINDS` + AI provider schemas, `REQUIRED_GITLAB_SCOPES` + SCM connection schemas, `nullableTextSchema`/`nullableUrlSchema` (blank input → `null`), all `*Dto` types |
 
-Packages export `source` (TS, used by `tsx`, Vite, Vitest and typecheck) and `default` (built `dist`, used by the production server). Run `pnpm build` once after cloning so `dist` exists for the server build.
+Packages export a `@mergewise/source` condition (TS, used by `tsx`, Vite, Vitest and typecheck) and `default` (built `dist`, used by the production server). Run `pnpm build` once after cloning so `dist` exists for the server build.
 
 Dependency direction: `server → shared`, `web → shared`. `shared` depends only on `zod`. Planned: `plugin-sdk` (public plugin API, published to npm).
