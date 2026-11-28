@@ -22,9 +22,9 @@ The root `Dockerfile` builds the single production image; `docker-compose.yml` r
 
 ## Packages
 
-| Package  | Use it for                                                       | Key exports                                                                                                                                                                                                            |
-| -------- | ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `shared` | Request schemas (zod) and response DTO types for server and web. | `ROLES`, `hasRole`, user/auth schemas, `AI_PROVIDER_KINDS` + AI provider schemas, `REQUIRED_GITLAB_SCOPES` + SCM connection schemas, `nullableTextSchema`/`nullableUrlSchema` (blank input → `null`), all `*Dto` types |
+| Package  | Use it for                                                       | Key exports                                                                                                                                                                                                                                                                                                        |
+| -------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `shared` | Request schemas (zod) and response DTO types for server and web. | `ROLES`, `hasRole`, user/auth schemas, `AI_PROVIDER_KINDS` + AI provider schemas, `REQUIRED_GITLAB_SCOPES` + SCM connection schemas, `DELIVERY_MODES`, `projectConfigSchema` (trigger settings with defaults) + project schemas, `nullableTextSchema`/`nullableUrlSchema` (blank input → `null`), all `*Dto` types |
 
 Packages export a `@mergewise/source` condition (TS, used by `tsx`, Vite, Vitest and typecheck) and `default` (built `dist`, used by the production server). Run `pnpm build` once after cloning so `dist` exists for the server build.
 

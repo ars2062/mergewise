@@ -63,6 +63,14 @@ pnpm dev                     # tsx watch, loads ../../.env
 - Route tests: `const t = await createTestApp()` (`src/test/app.util.ts`) in `beforeAll` recreates the schema from migrations (so migrations are tested too), creates an admin and gives you `t.inject(...)` with the admin cookie and CSRF header. Pass `cookie: ''` to test as anonymous. Test files run one at a time.
 - Outside calls: mock the model with `MockLanguageModelV4` from `ai/test` (`vi.mock` the service that builds it) and HTTP with `vi.stubGlobal('fetch', …)`. Tests never reach a real provider or GitLab.
 
+## Webhooks and jobs
+
+- GitLab calls `POST /webhooks/gitlab/:projectId` (one URL per project, registered on connect). The route checks `X-Gitlab-Token` against the project's stored hash, then enqueues and answers 202. It never does work inline.
+- What an event triggers is decided by `decideGitlabJobs` (`src/webhooks/gitlab-event.util.ts`), a pure function. Change trigger rules there and in its test, nowhere else. Bot-authored events are always ignored, using `ScmConnection.botUserId` (set by the connection test).
+- Job names and payloads live in `src/jobs/job.type.ts`. Payloads carry ids only (project, MR iid, discussion); a job reads the current MR when it runs.
+- Queues are `stately` and deduped by `singletonKey`: one waiting + one running job per MR and job type. A second push while a review waits is dropped on purpose; the waiting review reads the new head when it starts.
+- Route tests get a fake queue from `createTestApp()` (`t.sentJobs`). `src/queue/boss.test.ts` checks the dedupe against real pg-boss.
+
 ## Queue
 
-`src/queue/boss.ts` exports the single `PgBoss` instance (same Postgres database, `pgboss` schema). `main.ts` starts and stops it. Job handlers go in `src/jobs/<name>.job.ts`.
+`src/queue/boss.ts` exports the single `PgBoss` instance (same Postgres database, `pgboss` schema), `ensureQueues` (run at startup) and `enqueueJobs`. `buildApp` takes the queue as `JobQueue` so tests can pass a fake. Job handlers go in `src/jobs/<name>.job.ts`.
