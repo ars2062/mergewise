@@ -4,6 +4,8 @@ import type { ReactNode } from 'react';
 export type AuthCardProps = {
   title: string;
   description?: string;
+  /** Max width in px. */
+  width?: number;
   children: ReactNode;
 };
 
@@ -11,10 +13,10 @@ export type AuthCardProps = {
  * Centered card used by the signed-out pages (login, first-run setup).
  */
 export const AuthCard = (props: AuthCardProps) => {
-  const { title, description, children } = props;
+  const { title, description, width = 420, children } = props;
   return (
     <Center mih="100vh" p="md">
-      <Paper withBorder shadow="sm" p="xl" radius="md" w="100%" maw={420}>
+      <Paper withBorder shadow="sm" p="xl" radius="md" w="100%" maw={width}>
         <Stack gap="lg">
           <Stack gap={4}>
             <Text fw={700} c="dimmed" size="sm">

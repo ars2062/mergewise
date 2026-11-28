@@ -21,6 +21,14 @@ export const appRouter = createBrowserRouter([
             element: <RequireAuth role="admin" />,
             children: [
               {
+                path: 'settings/ai-providers',
+                ...page(() => import('../pages/ai-providers.page')),
+              },
+              {
+                path: 'settings/connections',
+                ...page(() => import('../pages/scm-connections.page')),
+              },
+              {
                 path: 'settings/users',
                 ...page(() => import('../pages/users.page')),
               },

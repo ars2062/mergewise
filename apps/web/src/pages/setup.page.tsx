@@ -1,59 +1,52 @@
-import { Button, PasswordInput, Stack, TextInput } from '@mantine/core';
-import { schemaResolver, useForm } from '@mantine/form';
-import { type SetupBody, setupBodySchema } from '@mergewise/shared';
-import { Navigate, useNavigate } from 'react-router';
+import { Button, Stack, Stepper, Text } from '@mantine/core';
+import { useState } from 'react';
+import { Link, Navigate } from 'react-router';
 
-import { useSetupMutation, useSetupStatusQuery } from '../api';
+import { useSetupStatusQuery } from '../api';
 import { AuthCard } from '../components/auth-card';
+import {
+  AdminStep,
+  ConnectionStep,
+  ProviderStep,
+} from '../components/pages/setup';
 
 export default function SetupPage() {
-  const navigate = useNavigate();
   const status = useSetupStatusQuery();
-  const setup = useSetupMutation();
-  const form = useForm<SetupBody>({
-    initialValues: { name: '', email: '', password: '' },
-    validate: schemaResolver(setupBodySchema, { sync: true }),
-  });
+  const [active, setActive] = useState(0);
+  const next = () => setActive((step) => step + 1);
 
-  const submit = async (values: SetupBody) => {
-    await setup.mutateAsync(values);
-    navigate('/', { replace: true });
-  };
-
-  if (status.data && !status.data.needsSetup && !setup.isSuccess) {
+  if (status.data && !status.data.needsSetup && active === 0) {
     return <Navigate to="/login" replace />;
   }
 
   return (
     <AuthCard
       title="Welcome"
-      description="Create the admin account. You can invite the rest of your team afterwards."
+      description="A few steps and your first merge request gets reviewed."
+      width={640}
     >
-      <form onSubmit={form.onSubmit(submit)}>
-        <Stack>
-          <TextInput
-            label="Name"
-            autoComplete="name"
-            autoFocus
-            {...form.getInputProps('name')}
-          />
-          <TextInput
-            label="Email"
-            type="email"
-            autoComplete="email"
-            {...form.getInputProps('email')}
-          />
-          <PasswordInput
-            label="Password"
-            description="At least 12 characters"
-            autoComplete="new-password"
-            {...form.getInputProps('password')}
-          />
-          <Button type="submit" loading={setup.isPending} fullWidth>
-            Create admin
-          </Button>
-        </Stack>
-      </form>
+      <Stepper active={active} size="sm" allowNextStepsSelect={false}>
+        <Stepper.Step label="Admin" description="Your account">
+          <AdminStep onDone={next} />
+        </Stepper.Step>
+        <Stepper.Step label="AI provider" description="Who writes reviews">
+          <ProviderStep onDone={next} />
+        </Stepper.Step>
+        <Stepper.Step label="GitLab" description="Where to post">
+          <ConnectionStep onDone={next} />
+        </Stepper.Step>
+        <Stepper.Completed>
+          <Stack align="flex-start">
+            <Text>
+              You're set up. Anything you skipped can be added later under
+              Settings.
+            </Text>
+            <Button component={Link} to="/" replace>
+              Go to the dashboard
+            </Button>
+          </Stack>
+        </Stepper.Completed>
+      </Stepper>
     </AuthCard>
   );
 }

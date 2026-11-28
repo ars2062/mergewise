@@ -11,8 +11,10 @@ import {
 import { useDisclosure } from '@mantine/hooks';
 import { hasRole } from '@mergewise/shared';
 import {
+  IconBrandGitlab,
   IconGauge,
   IconLogout,
+  IconSparkles,
   IconUsers,
   type TablerIcon,
 } from '@tabler/icons-react';
@@ -25,12 +27,17 @@ type NavItem = {
   label: string;
   to: string;
   icon: TablerIcon;
-  isAdminOnly?: boolean;
 };
 
-const NAV_ITEMS: NavItem[] = [
+const MAIN_ITEMS: NavItem[] = [
   { label: 'Dashboard', to: '/', icon: IconGauge },
-  { label: 'Users', to: '/settings/users', icon: IconUsers, isAdminOnly: true },
+];
+
+/** Admin-only. */
+const SETTINGS_ITEMS: NavItem[] = [
+  { label: 'AI providers', to: '/settings/ai-providers', icon: IconSparkles },
+  { label: 'GitLab', to: '/settings/connections', icon: IconBrandGitlab },
+  { label: 'Users', to: '/settings/users', icon: IconUsers },
 ];
 
 /**
@@ -41,8 +48,18 @@ export const AppLayout = () => {
   const user = useCurrentUser();
   const logout = useLogoutMutation();
   const navigate = useNavigate();
-  const items = NAV_ITEMS.filter(
-    (item) => !item.isAdminOnly || hasRole(user.role, 'admin'),
+  const isAdmin = hasRole(user.role, 'admin');
+
+  const renderItem = (item: NavItem) => (
+    <NavLink
+      key={item.to}
+      component={RouterNavLink}
+      to={item.to}
+      end
+      label={item.label}
+      leftSection={<item.icon size={18} />}
+      onClick={close}
+    />
   );
 
   const signOut = async () => {
@@ -96,17 +113,23 @@ export const AppLayout = () => {
         </Group>
       </AppShell.Header>
       <AppShell.Navbar p="sm">
-        {items.map((item) => (
-          <NavLink
-            key={item.to}
-            component={RouterNavLink}
-            to={item.to}
-            end
-            label={item.label}
-            leftSection={<item.icon size={18} />}
-            onClick={close}
-          />
-        ))}
+        {MAIN_ITEMS.map(renderItem)}
+        {isAdmin && (
+          <>
+            <Text
+              size="xs"
+              fw={600}
+              c="dimmed"
+              tt="uppercase"
+              mt="lg"
+              mb={4}
+              px="sm"
+            >
+              Settings
+            </Text>
+            {SETTINGS_ITEMS.map(renderItem)}
+          </>
+        )}
       </AppShell.Navbar>
       <AppShell.Main>
         <Outlet />
