@@ -12,6 +12,7 @@ import { useDisclosure } from '@mantine/hooks';
 import { hasRole } from '@mergewise/shared';
 import {
   IconBrandGitlab,
+  IconFolders,
   IconGauge,
   IconLogout,
   IconSparkles,
@@ -31,6 +32,7 @@ type NavItem = {
 
 const MAIN_ITEMS: NavItem[] = [
   { label: 'Dashboard', to: '/', icon: IconGauge },
+  { label: 'Projects', to: '/projects', icon: IconFolders },
 ];
 
 /** Admin-only. */

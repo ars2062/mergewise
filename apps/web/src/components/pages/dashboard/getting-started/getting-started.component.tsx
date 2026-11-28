@@ -10,7 +10,11 @@ import {
 import { IconCheck, IconCircleDashed } from '@tabler/icons-react';
 import { Link } from 'react-router';
 
-import { useAiProvidersQuery, useScmConnectionsQuery } from '../../../../api';
+import {
+  useAiProvidersQuery,
+  useProjectsQuery,
+  useScmConnectionsQuery,
+} from '../../../../api';
 
 type Task = {
   label: string;
@@ -25,7 +29,8 @@ type Task = {
 export const GettingStarted = () => {
   const providers = useAiProvidersQuery();
   const connections = useScmConnectionsQuery();
-  if (!providers.data || !connections.data) return null;
+  const projects = useProjectsQuery();
+  if (!providers.data || !connections.data || !projects.data) return null;
 
   const tasks: Task[] = [
     {
@@ -39,6 +44,12 @@ export const GettingStarted = () => {
       hint: 'A bot user token, tested so we know who the bot is.',
       isDone: connections.data.some((c) => c.botUsername !== null),
       to: '/settings/connections',
+    },
+    {
+      label: 'Connect a project',
+      hint: 'Adds the webhook. The next merge request gets reviewed.',
+      isDone: projects.data.length > 0,
+      to: '/projects',
     },
   ];
   if (tasks.every((task) => task.isDone)) return null;

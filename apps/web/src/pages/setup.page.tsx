@@ -7,6 +7,7 @@ import { AuthCard } from '../components/auth-card';
 import {
   AdminStep,
   ConnectionStep,
+  ProjectStep,
   ProviderStep,
 } from '../components/pages/setup';
 
@@ -34,6 +35,9 @@ export default function SetupPage() {
         </Stepper.Step>
         <Stepper.Step label="GitLab" description="Where to post">
           <ConnectionStep onDone={next} />
+        </Stepper.Step>
+        <Stepper.Step label="Project" description="What to review">
+          <ProjectStep onDone={next} />
         </Stepper.Step>
         <Stepper.Completed>
           <Stack align="flex-start">

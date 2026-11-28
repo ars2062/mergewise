@@ -17,6 +17,11 @@ export const appRouter = createBrowserRouter([
         element: <AppLayout />,
         children: [
           { index: true, ...page(() => import('../pages/dashboard.page')) },
+          { path: 'projects', ...page(() => import('../pages/projects.page')) },
+          {
+            path: 'projects/:id',
+            ...page(() => import('../pages/project.page')),
+          },
           {
             element: <RequireAuth role="admin" />,
             children: [
