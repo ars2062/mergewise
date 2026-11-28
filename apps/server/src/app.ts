@@ -5,14 +5,19 @@ import type { DataSource } from 'typeorm';
 import { ZodError } from 'zod';
 
 import { registerAuth } from './auth/index.js';
+import type { JobQueue } from './queue/boss.js';
 import { aiProvidersRoute } from './routes/ai-providers.route.js';
 import { authRoute } from './routes/auth.route.js';
 import { healthRoute } from './routes/health.route.js';
+import { projectsRoute } from './routes/projects.route.js';
 import { scmConnectionsRoute } from './routes/scm-connections.route.js';
 import { usersRoute } from './routes/users.route.js';
+import { gitlabWebhookRoute } from './routes/webhooks/gitlab.route.js';
+import { ScmError } from './scm/index.js';
 
 export type AppOptions = {
   dataSource: DataSource;
+  queue: JobQueue;
   logger?: FastifyServerOptions['logger'];
   trustProxy?: boolean;
   /** Directory with the built web app. Omit to serve the API only. */
@@ -25,7 +30,13 @@ const API_PREFIXES = ['/api/', '/webhooks/', '/healthz'];
  * Creates the Fastify instance with all routes registered. Does not start listening.
  */
 export const buildApp = (options: AppOptions) => {
-  const { dataSource, logger = false, trustProxy = false, webDir } = options;
+  const {
+    dataSource,
+    queue,
+    logger = false,
+    trustProxy = false,
+    webDir,
+  } = options;
   const app = Fastify({ logger, trustProxy });
 
   app.setErrorHandler((error, request, reply) => {
@@ -36,6 +47,10 @@ export const buildApp = (options: AppOptions) => {
         )
         .join('; ');
       return reply.code(400).send({ message, issues: error.issues });
+    }
+    if (error instanceof ScmError) {
+      request.log.warn(error, 'code host request failed');
+      return reply.code(502).send({ message: error.message });
     }
     return reply.send(error);
   });
@@ -48,6 +63,8 @@ export const buildApp = (options: AppOptions) => {
   app.register(usersRoute, { dataSource });
   app.register(aiProvidersRoute, { dataSource });
   app.register(scmConnectionsRoute, { dataSource });
+  app.register(projectsRoute, { dataSource });
+  app.register(gitlabWebhookRoute, { dataSource, queue });
 
   if (webDir) {
     app.register(fastifyStatic, { root: webDir });

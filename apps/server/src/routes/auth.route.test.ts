@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { buildApp } from '../app.js';
 import { dataSource } from '../db/data-source.js';
+import { createFakeQueue } from '../test/app.util.js';
 import { resetDatabase } from '../test/db.util.js';
 
 const ADMIN = {
@@ -42,7 +43,10 @@ describe('auth and users', () => {
   };
 
   beforeAll(async () => {
-    app = buildApp({ dataSource: await resetDatabase() });
+    app = buildApp({
+      dataSource: await resetDatabase(),
+      queue: createFakeQueue().queue,
+    });
   });
 
   afterAll(async () => {

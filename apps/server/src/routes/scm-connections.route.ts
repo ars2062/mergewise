@@ -8,7 +8,7 @@ import type { DataSource } from 'typeorm';
 import { z } from 'zod';
 
 import { requireRole } from '../auth/index.js';
-import { isUniqueViolation } from '../db/db.util.js';
+import { isForeignKeyViolation, isUniqueViolation } from '../db/db.util.js';
 import { ScmConnection } from '../db/entities/scm-connection.entity.js';
 import { checkScmConnection, createScmProvider } from '../scm/index.js';
 
@@ -31,7 +31,8 @@ const toDto = (connection: ScmConnection): ScmConnectionDto => ({
 });
 
 /**
- * Registers admin-only SCM connection management under `/api/scm-connections`.
+ * Registers SCM connection management under `/api/scm-connections`: maintainers list (to connect
+ * projects), admins change and test. A connection with projects can't be deleted.
  */
 export const scmConnectionsRoute = async (
   app: FastifyInstance,
@@ -39,14 +40,18 @@ export const scmConnectionsRoute = async (
 ) => {
   const connections = options.dataSource.getRepository(ScmConnection);
 
-  app.addHook('preHandler', requireRole('admin'));
+  const admin = { preHandler: requireRole('admin') };
 
-  app.get('/api/scm-connections', async () => {
-    const list = await connections.find({ order: { createdAt: 'ASC' } });
-    return list.map(toDto);
-  });
+  app.get(
+    '/api/scm-connections',
+    { preHandler: requireRole('maintainer') },
+    async () => {
+      const list = await connections.find({ order: { createdAt: 'ASC' } });
+      return list.map(toDto);
+    },
+  );
 
-  app.post('/api/scm-connections', async (request, reply) => {
+  app.post('/api/scm-connections', admin, async (request, reply) => {
     const body = createScmConnectionBodySchema.parse(request.body);
     try {
       const connection = await connections.save(connections.create(body));
@@ -57,7 +62,7 @@ export const scmConnectionsRoute = async (
     }
   });
 
-  app.patch('/api/scm-connections/:id', async (request, reply) => {
+  app.patch('/api/scm-connections/:id', admin, async (request, reply) => {
     const { id } = paramsSchema.parse(request.params);
     const body = updateScmConnectionBodySchema.parse(request.body);
     const connection = await connections.findOneBy({ id });
@@ -76,14 +81,21 @@ export const scmConnectionsRoute = async (
     }
   });
 
-  app.delete('/api/scm-connections/:id', async (request, reply) => {
+  app.delete('/api/scm-connections/:id', admin, async (request, reply) => {
     const { id } = paramsSchema.parse(request.params);
-    const result = await connections.delete({ id });
-    if (!result.affected) return reply.code(404).send(NOT_FOUND);
+    try {
+      const result = await connections.delete({ id });
+      if (!result.affected) return reply.code(404).send(NOT_FOUND);
+    } catch (error) {
+      if (!isForeignKeyViolation(error)) throw error;
+      return reply
+        .code(409)
+        .send({ message: 'Disconnect the projects that use it first' });
+    }
     return reply.code(204).send();
   });
 
-  app.post('/api/scm-connections/:id/test', async (request, reply) => {
+  app.post('/api/scm-connections/:id/test', admin, async (request, reply) => {
     const { id } = paramsSchema.parse(request.params);
     const connection = await connections.findOneBy({ id });
     if (!connection) return reply.code(404).send(NOT_FOUND);

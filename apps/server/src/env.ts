@@ -10,6 +10,8 @@ export const envSchema = z.object({
     .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace'])
     .default('info'),
   DATABASE_URL: z.url(),
+  /** Base URL GitLab reaches this server on, used for webhooks. Defaults to the request's origin. */
+  PUBLIC_URL: z.url().optional(),
   TRUST_PROXY: z.stringbool().default(false),
   SECRET_KEY: z
     .base64({ message: 'SECRET_KEY must be base64 (openssl rand -base64 32)' })

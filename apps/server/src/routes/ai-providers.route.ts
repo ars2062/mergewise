@@ -36,7 +36,8 @@ const toDto = (provider: AiProvider): AiProviderDto => ({
 });
 
 /**
- * Registers admin-only AI provider management under `/api/ai-providers`.
+ * Registers AI provider management under `/api/ai-providers`: maintainers list (to pick one
+ * for a project), admins change and test.
  */
 export const aiProvidersRoute = async (
   app: FastifyInstance,
@@ -44,14 +45,18 @@ export const aiProvidersRoute = async (
 ) => {
   const providers = options.dataSource.getRepository(AiProvider);
 
-  app.addHook('preHandler', requireRole('admin'));
+  const admin = { preHandler: requireRole('admin') };
 
-  app.get('/api/ai-providers', async () => {
-    const list = await providers.find({ order: { createdAt: 'ASC' } });
-    return list.map(toDto);
-  });
+  app.get(
+    '/api/ai-providers',
+    { preHandler: requireRole('maintainer') },
+    async () => {
+      const list = await providers.find({ order: { createdAt: 'ASC' } });
+      return list.map(toDto);
+    },
+  );
 
-  app.post('/api/ai-providers', async (request, reply) => {
+  app.post('/api/ai-providers', admin, async (request, reply) => {
     const body = createAiProviderBodySchema.parse(request.body);
     try {
       const provider = await providers.save(providers.create(body));
@@ -62,7 +67,7 @@ export const aiProvidersRoute = async (
     }
   });
 
-  app.patch('/api/ai-providers/:id', async (request, reply) => {
+  app.patch('/api/ai-providers/:id', admin, async (request, reply) => {
     const { id } = paramsSchema.parse(request.params);
     const body = updateAiProviderBodySchema.parse(request.body);
     const provider = await providers.findOneBy({ id });
@@ -80,14 +85,14 @@ export const aiProvidersRoute = async (
     }
   });
 
-  app.delete('/api/ai-providers/:id', async (request, reply) => {
+  app.delete('/api/ai-providers/:id', admin, async (request, reply) => {
     const { id } = paramsSchema.parse(request.params);
     const result = await providers.delete({ id });
     if (!result.affected) return reply.code(404).send(NOT_FOUND);
     return reply.code(204).send();
   });
 
-  app.post('/api/ai-providers/:id/test', async (request, reply) => {
+  app.post('/api/ai-providers/:id/test', admin, async (request, reply) => {
     const { id } = paramsSchema.parse(request.params);
     const provider = await providers.findOneBy({ id });
     if (!provider) return reply.code(404).send(NOT_FOUND);
