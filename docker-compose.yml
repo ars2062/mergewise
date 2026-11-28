@@ -18,6 +18,7 @@ services:
     build: .
     environment:
       DATABASE_URL: postgres://mergewise:mergewise@db:5432/mergewise
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env (openssl rand -base64 32)}
     ports:
       - '3000:3000'
     depends_on:
