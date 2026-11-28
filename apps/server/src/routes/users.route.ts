@@ -10,6 +10,7 @@ import {
   requireRole,
   toUserDto,
 } from '../auth/index.js';
+import { isUniqueViolation } from '../db/db.util.js';
 import { User } from '../db/entities/user.entity.js';
 
 export type UsersRouteOptions = {
@@ -17,14 +18,6 @@ export type UsersRouteOptions = {
 };
 
 const paramsSchema = z.object({ id: z.uuid() });
-
-const UNIQUE_VIOLATION = '23505';
-
-const isUniqueViolation = (error: unknown) =>
-  typeof error === 'object' &&
-  error !== null &&
-  'code' in error &&
-  error.code === UNIQUE_VIOLATION;
 
 /**
  * Registers admin-only user management under `/api/users`.

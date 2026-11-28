@@ -5,8 +5,10 @@ import type { DataSource } from 'typeorm';
 import { ZodError } from 'zod';
 
 import { registerAuth } from './auth/index.js';
+import { aiProvidersRoute } from './routes/ai-providers.route.js';
 import { authRoute } from './routes/auth.route.js';
 import { healthRoute } from './routes/health.route.js';
+import { scmConnectionsRoute } from './routes/scm-connections.route.js';
 import { usersRoute } from './routes/users.route.js';
 
 export type AppOptions = {
@@ -28,9 +30,12 @@ export const buildApp = (options: AppOptions) => {
 
   app.setErrorHandler((error, request, reply) => {
     if (error instanceof ZodError) {
-      return reply
-        .code(400)
-        .send({ message: 'Invalid request', issues: error.issues });
+      const message = error.issues
+        .map(
+          (issue) => `${issue.path.join('.') || 'request'}: ${issue.message}`,
+        )
+        .join('; ');
+      return reply.code(400).send({ message, issues: error.issues });
     }
     return reply.send(error);
   });
@@ -41,6 +46,8 @@ export const buildApp = (options: AppOptions) => {
   app.register(healthRoute, { dataSource });
   app.register(authRoute, { dataSource });
   app.register(usersRoute, { dataSource });
+  app.register(aiProvidersRoute, { dataSource });
+  app.register(scmConnectionsRoute, { dataSource });
 
   if (webDir) {
     app.register(fastifyStatic, { root: webDir });

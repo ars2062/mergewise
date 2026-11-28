@@ -11,6 +11,10 @@ export const envSchema = z.object({
     .default('info'),
   DATABASE_URL: z.url(),
   TRUST_PROXY: z.stringbool().default(false),
+  SECRET_KEY: z
+    .base64({ message: 'SECRET_KEY must be base64 (openssl rand -base64 32)' })
+    .transform((value) => Buffer.from(value, 'base64'))
+    .refine((key) => key.length === 32, 'SECRET_KEY must decode to 32 bytes'),
 });
 
 export type Env = z.infer<typeof envSchema>;

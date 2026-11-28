@@ -1,4 +1,3 @@
-import { defaultServerConditions } from 'vite';
 import { defineConfig } from 'vitest/config';
 
 try {
@@ -18,9 +17,10 @@ const testDatabaseUrl = () => {
 };
 
 process.env.DATABASE_URL = testDatabaseUrl();
+process.env.SECRET_KEY ??= Buffer.alloc(32, 1).toString('base64');
 
 export default defineConfig({
-  ssr: { resolve: { conditions: ['source', ...defaultServerConditions] } },
+  ssr: { resolve: { conditions: ['@mergewise/source', 'node'] } },
   test: {
     globalSetup: './src/test/global-setup.ts',
     fileParallelism: false,
