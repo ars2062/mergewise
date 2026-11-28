@@ -1,0 +1,4 @@
+if ! head -1 "$1" | grep -qE '^((build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)(\([a-z0-9-]+\))?!?: .+|Merge .+|Revert .+)$'; then
+  echo 'Commit message must look like: <type>(<scope>): <subject>. See docs/conventions/git.md.'
+  exit 1
+fi
