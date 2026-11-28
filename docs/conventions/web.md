@@ -1,0 +1,73 @@
+# Web (`apps/web`)
+
+## Run it
+
+```sh
+pnpm dev        # server on 3000 + Vite on 5173 (proxies /api)
+```
+
+Open http://localhost:5173. On an empty database you land on `/setup`.
+
+## Which file do I create?
+
+| Creating…                | File                      | Example                     |
+| ------------------------ | ------------------------- | --------------------------- |
+| Route page (lazy)        | `src/pages/x.page.tsx`    | `users.page.tsx`            |
+| Component                | `x.component.tsx`         | `users-table.component.tsx` |
+| Hook                     | `x.hook.ts`               | `debounced-value.hook.ts`   |
+| API query/mutation hooks | `src/api/x.query.ts`      | `users.query.ts`            |
+| Router config            | `src/router/x.router.tsx` | `app.router.tsx`            |
+
+## Folders
+
+```
+src/pages/                          # one flat <name>.page.tsx per route, no subfolders, no barrel
+src/components/<component>/         # shared across pages (app-layout, require-auth, …)
+src/components/pages/<feature>/     # one page's components
+  <component>/<component>.component.tsx + index.ts
+  index.ts
+src/api/                            # fetch client + TanStack Query hooks
+src/router/app.router.tsx           # routes
+```
+
+Reuse before you build: check `src/components/` first, then Mantine.
+
+## Component shape
+
+```tsx
+export type UsersTableProps = {
+  users: UserDto[];
+  onSetPassword: (user: UserDto) => void;
+};
+
+export const UsersTable = (props: UsersTableProps) => {
+  const { users, onSetPassword } = props;
+  …
+};
+```
+
+- Props: `export type XProps = {…}`, named `const` arrow export, `props` param destructured on the first line.
+- Default exports only for `*.page.tsx` (`export default function UsersPage()`), because the router lazy-loads them.
+- Booleans read as booleans: `isOpen`, `isAdminOnly`. Mantine's own props keep their names at the boundary (`opened={isOpen}`).
+- Define handlers as named functions in the component body (`const submit = …`); keep JSX callbacks to one-liners that pass arguments.
+
+## Styling
+
+- Mantine components, style props (`p="md"`, `c="dimmed"`) and theme values (`src/app.tsx`). No hex colors or pixel spacing outside the theme.
+- Need real CSS? Add `x.module.css` next to the component and set up `postcss-preset-mantine` then. There's none yet.
+- Every page must work in light and dark mode and down to phone width (`AppShell` collapses the navbar below `sm`).
+
+## Data
+
+- All requests go through `api()` in `src/api/client.util.ts`; it sends the cookie and the `X-Requested-With` header the server requires. Never call `fetch` directly.
+- One hook per endpoint in `src/api/<domain>.query.ts` (`useUsersQuery`, `useCreateUserMutation`). Mutations invalidate or update the queries they affect.
+- Failed mutations show a red toast automatically (`MutationCache` in `src/app.tsx`). Don't add your own for the same error.
+- Request and response types come from `@mergewise/shared`; don't redeclare them.
+
+## Forms
+
+`@mantine/form` with the shared zod schema: `useForm({ initialValues, validate: schemaResolver(loginBodySchema, { sync: true }) })`. The server validates with the same schema.
+
+## Auth in routes
+
+Wrap routes in `<RequireAuth />` (signed in) or `<RequireAuth role="admin" />` in `src/router/app.router.tsx`. Inside, `useCurrentUser()` returns the user. Hiding a nav item is cosmetic; the server enforces roles.

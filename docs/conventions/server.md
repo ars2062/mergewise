@@ -18,19 +18,33 @@ pnpm dev                     # tsx watch, loads ../../.env
 
 ## Entities and migrations
 
-- One entity per `src/db/entities/<name>.entity.ts`; the data source picks them up by glob.
+- One entity per `src/db/entities/<name>.entity.ts`, exported from `src/db/entities/index.ts`. No globs: TypeORM would load them with Node's own `import()`, which can't run decorators from `.ts` in tests.
 - Always pass an explicit column `type` (`@Column({ type: 'text' })`): `tsx` doesn't emit decorator metadata, so TypeORM can't infer it in dev.
 - Primary keys: `@PrimaryGeneratedColumn('uuid')` (uses `gen_random_uuid()`).
 - Schema changes only through migrations, never `synchronize`:
   ```sh
   pnpm --filter @mergewise/server migration:generate src/db/migrations/<PascalName>
   ```
-  Review the generated SQL and commit the file with the entity change. Migrations run on boot (`migrationsRun: true`); `migration:run` / `migration:revert` exist for manual use.
+  Add the generated class to the array in `src/db/migrations/index.ts`, review the SQL, and commit both with the entity change. Migrations run on boot (`migrationsRun: true`); `migration:run` / `migration:revert` exist for manual use.
 
 ## Routes
 
 - A route group is a Fastify plugin in `src/routes/**/x.route.ts`, registered in `buildApp` (`src/app.ts`). Dependencies (data source, queue) come in through the plugin options, so tests can pass stubs.
+- Validate bodies and params with the zod schemas from `@mergewise/shared` (`schema.parse(request.body)`); a `ZodError` becomes a 400 in `buildApp`'s error handler.
+- Errors the client should show: `reply.code(4xx).send({ message })`. The web app displays `message` as is, so write it for a person.
 - Test routes with `buildApp(...)` + `app.inject(...)`; no listening server.
+
+## Auth
+
+- Every `/api/*` request passes through `registerAuth` (`src/auth/auth.plugin.ts`): it loads `request.user` from the session cookie and rejects state-changing requests without an `X-Requested-With` header (CSRF).
+- Protect a route with `preHandler: requireRole('viewer' | 'maintainer' | 'admin')`, or a whole route file with `app.addHook('preHandler', requireRole(...))`. Read the user with `currentUser(request)`.
+- Never return entities directly; map them to the DTOs in `@mergewise/shared` (`toUserDto`), so secrets like `passwordHash` can't leak.
+- Login and setup are rate-limited per IP with `config: { rateLimit: … }` (in-memory, single instance).
+
+## Tests
+
+- `pnpm --filter @mergewise/server test` needs Postgres (`docker compose up -d db`). Tests use `<DATABASE_URL>_test` (or `TEST_DATABASE_URL`); the global setup creates it.
+- Call `resetDatabase()` (`src/test/db.util.ts`) in `beforeAll`: it recreates the schema from migrations, so the migrations are tested too. Test files run one at a time.
 
 ## Queue
 

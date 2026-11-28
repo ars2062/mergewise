@@ -1,31 +1,35 @@
 # Code: files, exports, functions
 
+Applies to every package. React specifics: [web.md](web.md).
+
 ## Which file do I create?
 
 Name = `<kebab-name>.<kind>.ts`. The kind suffix is **singular**, except `constants`.
 
-| Creating…                    | File             | Example                 |
-| ---------------------------- | ---------------- | ----------------------- |
-| Fastify route plugin         | `x.route.ts`     | `health.route.ts`       |
-| TypeORM entity               | `x.entity.ts`    | `project.entity.ts`     |
-| Queue job handler            | `x.job.ts`       | `review.job.ts`         |
-| Agent tool                   | `x.tool.ts`      | `read-file.tool.ts`     |
-| Class or stateful service    | `x.service.ts`   | `gitlab.service.ts`     |
-| Zod schemas                  | `x.schema.ts`    | `project.schema.ts`     |
-| Types only                   | `x.type.ts`      | `scm.type.ts`           |
-| Constants                    | `x.constants.ts` | `tags.constants.ts`     |
-| Pure helpers                 | `x.util.ts`      | `diff-position.util.ts` |
-| Unit test (next to the file) | `x.test.ts`      | `health.route.test.ts`  |
+| Creating…                                         | File                                                          | Example                 |
+| ------------------------------------------------- | ------------------------------------------------------------- | ----------------------- |
+| Fastify route plugin                              | `x.route.ts`                                                  | `health.route.ts`       |
+| TypeORM entity                                    | `x.entity.ts`                                                 | `project.entity.ts`     |
+| Queue job handler                                 | `x.job.ts`                                                    | `review.job.ts`         |
+| Agent tool                                        | `x.tool.ts`                                                   | `read-file.tool.ts`     |
+| Fastify plugin (hooks, decorators)                | `x.plugin.ts`                                                 | `auth.plugin.ts`        |
+| Data access / side effects (functions or a class) | `x.service.ts`                                                | `session.service.ts`    |
+| Zod schemas                                       | `x.schema.ts`                                                 | `project.schema.ts`     |
+| Types only                                        | `x.type.ts`                                                   | `scm.type.ts`           |
+| Constants                                         | `x.constants.ts`                                              | `tags.constants.ts`     |
+| Pure helpers                                      | `x.util.ts`                                                   | `diff-position.util.ts` |
+| React component / page / hook / API hooks         | `x.component.tsx` / `x.page.tsx` / `x.hook.ts` / `x.query.ts` | see [web.md](web.md)    |
+| Unit test (next to the file)                      | `x.test.ts`                                                   | `health.route.test.ts`  |
 
-Exceptions (fixed or bootstrap names): `src/main.ts`, `src/app.ts`, `src/env.ts`, `src/db/data-source.ts`, `src/queue/boss.ts`, TypeORM migrations (`<timestamp>-<Name>.ts`, generated), config files, `index.ts`.
+Exceptions (fixed or bootstrap names): `src/main.ts`, `src/app.ts`, `src/env.ts`, `src/db/data-source.ts`, `src/queue/boss.ts`, `src/test/global-setup.ts`, web `src/main.tsx` / `src/app.tsx`, TypeORM migrations (`<timestamp>-<Name>.ts`, generated), config files, `index.ts`.
 
 ## `index.ts`
 
-A directory that other directories import from gets an `index.ts` re-exporting its public contents (`export * from './gitlab.service.js';`). Import from the directory, not the file. Inside a directory, import siblings by file to avoid cycles. Skip it for `db/entities/` and `db/migrations/` (loaded by glob) and for single-file bootstrap dirs.
+A directory that other directories import from gets an `index.ts` re-exporting its public contents (`export * from './gitlab.service.js';`). Import from the directory, not the file. Inside a directory, import siblings by file to avoid cycles. `db/entities/` and `db/migrations/` need one too: the data source reads its lists from them (see [server.md](server.md)). Skip it for single-file bootstrap dirs and for web `src/pages/` (lazy routes).
 
 ## Imports
 
-- ESM with `nodenext` resolution: relative imports end in `.js` (`'./app.js'`), even from `.ts` files.
+- Server and packages: ESM with `nodenext` resolution, so relative imports end in `.js` (`'./app.js'`), even from `.ts` files. The web app uses bundler resolution: no extension.
 - Type-only imports use `import type`.
 - Order and unused imports are fixed by ESLint; don't hand-sort.
 

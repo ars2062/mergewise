@@ -15,10 +15,17 @@ The root `Dockerfile` builds the single production image; `docker-compose.yml` r
 
 ## Apps
 
-| App      | Stack                                       | Notes                                                                                                         |
-| -------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `server` | Fastify 5, TypeORM (Postgres), pg-boss, zod | HTTP API, webhooks, queue workers. Entry `src/main.ts`; app factory `src/app.ts`. See [server.md](server.md). |
+| App      | Stack                                                   | Notes                                                                                                                                                               |
+| -------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `server` | Fastify 5, TypeORM (Postgres), pg-boss, zod             | HTTP API, webhooks, queue workers. Entry `src/main.ts`; app factory `src/app.ts`. Serves the built web app from `public/` in the image. See [server.md](server.md). |
+| `web`    | Vite, React 19, Mantine 9, TanStack Query, React Router | Admin UI (SPA). Dev server on 5173 proxies `/api` to 3000. See [web.md](web.md).                                                                                    |
 
 ## Packages
 
-None yet. Planned: `shared` (zod DTOs and types used by server and web), `plugin-sdk` (public plugin API).
+| Package  | Use it for                                                       | Key exports                                                                                                         |
+| -------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `shared` | Request schemas (zod) and response DTO types for server and web. | `ROLES`, `hasRole`, `loginBodySchema`, `setupBodySchema`, `createUserBodySchema`, `updateUserBodySchema`, `UserDto` |
+
+Packages export `source` (TS, used by `tsx`, Vite, Vitest and typecheck) and `default` (built `dist`, used by the production server). Run `pnpm build` once after cloning so `dist` exists for the server build.
+
+Dependency direction: `server → shared`, `web → shared`. `shared` depends only on `zod`. Planned: `plugin-sdk` (public plugin API, published to npm).
