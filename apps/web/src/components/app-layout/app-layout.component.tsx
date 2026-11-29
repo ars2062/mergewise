@@ -1,6 +1,7 @@
 import {
   AppShell,
   Avatar,
+  Badge,
   Burger,
   Group,
   Menu,
@@ -14,6 +15,7 @@ import {
   IconBrandGitlab,
   IconFolders,
   IconGauge,
+  IconInbox,
   IconLogout,
   IconMessageCode,
   IconSparkles,
@@ -22,7 +24,7 @@ import {
 } from '@tabler/icons-react';
 import { NavLink as RouterNavLink, Outlet, useNavigate } from 'react-router';
 
-import { useCurrentUser, useLogoutMutation } from '../../api';
+import { useCurrentUser, useInboxQuery, useLogoutMutation } from '../../api';
 import { ColorSchemeToggle } from '../color-scheme-toggle';
 
 type NavItem = {
@@ -33,6 +35,7 @@ type NavItem = {
 
 const MAIN_ITEMS: NavItem[] = [
   { label: 'Dashboard', to: '/', icon: IconGauge },
+  { label: 'Inbox', to: '/inbox', icon: IconInbox },
   { label: 'Projects', to: '/projects', icon: IconFolders },
   { label: 'Prompts', to: '/prompts', icon: IconMessageCode },
 ];
@@ -53,6 +56,9 @@ export const AppLayout = () => {
   const logout = useLogoutMutation();
   const navigate = useNavigate();
   const isAdmin = hasRole(user.role, 'admin');
+  const inbox = useInboxQuery();
+  const inboxCount =
+    inbox.data?.reduce((sum, review) => sum + review.findings.length, 0) ?? 0;
 
   const renderItem = (item: NavItem) => (
     <NavLink
@@ -62,6 +68,13 @@ export const AppLayout = () => {
       end
       label={item.label}
       leftSection={<item.icon size={18} />}
+      rightSection={
+        item.to === '/inbox' && inboxCount > 0 ? (
+          <Badge size="sm" circle>
+            {inboxCount}
+          </Badge>
+        ) : null
+      }
       onClick={close}
     />
   );

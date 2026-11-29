@@ -25,6 +25,10 @@ const reviewSettingsSchema = projectConfigSchema.pick({
   conventionPaths: true,
   allowRepoPrompts: true,
   titleStyle: true,
+  dryRun: true,
+  maxSteps: true,
+  maxTotalTokens: true,
+  timeoutMinutes: true,
 });
 
 type Values = ReturnType<typeof reviewSettingsSchema.parse>;
@@ -81,6 +85,39 @@ export const ReviewSettings = (props: ReviewSettingsProps) => {
           disabled={!canEdit}
           {...form.getInputProps('allowRepoPrompts', { type: 'checkbox' })}
         />
+        <Switch
+          label="Dry run"
+          description="Reviews run and findings are stored, but nothing is posted to GitLab."
+          disabled={!canEdit}
+          {...form.getInputProps('dryRun', { type: 'checkbox' })}
+        />
+        <Group grow align="flex-start">
+          <NumberInput
+            label="Max steps"
+            description="Model turns per job"
+            min={5}
+            max={200}
+            disabled={!canEdit}
+            {...form.getInputProps('maxSteps')}
+          />
+          <NumberInput
+            label="Max tokens"
+            description="Input + output per job"
+            min={10_000}
+            step={100_000}
+            thousandSeparator
+            disabled={!canEdit}
+            {...form.getInputProps('maxTotalTokens')}
+          />
+          <NumberInput
+            label="Time limit"
+            description="Minutes per job"
+            min={1}
+            max={60}
+            disabled={!canEdit}
+            {...form.getInputProps('timeoutMinutes')}
+          />
+        </Group>
         {canEdit && (
           <Group justify="flex-end">
             <Button type="submit" loading={updateProject.isPending}>
