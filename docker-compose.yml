@@ -21,9 +21,12 @@ services:
       SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env (openssl rand -base64 32)}
     ports:
       - '3000:3000'
+    volumes:
+      - data:/app/data
     depends_on:
       db:
         condition: service_healthy
 
 volumes:
   db:
+  data:
