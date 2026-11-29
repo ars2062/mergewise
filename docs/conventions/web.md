@@ -30,7 +30,7 @@ src/api/                            # fetch client + TanStack Query hooks
 src/router/app.router.tsx           # routes
 ```
 
-Reuse before you build: check `src/components/` first, then Mantine. Shared so far: `AppLayout`, `RequireAuth`, `AuthCard`, `EmptyState` (every empty list uses it and says what to do next), `TestResultAlert` + `describe*Test`, `AiProviderForm`, `ScmConnectionForm`, `ConnectProjectForm` (used by both their pages and the setup wizard), `DeliveryModeInput` + `DELIVERY_MODE_INFO`, `PromptCodeEditor` (CodeMirror with variable autocomplete and an optional diff), `PromptEditor` / `PromptKindTabs` (used by the Prompts page and the project's Prompts tab), `DiffSnippet`, `SkillModeInput`.
+Reuse before you build: check `src/components/` first, then Mantine. Shared so far: `AppLayout`, `RequireAuth`, `AuthCard`, `EmptyState` (every empty list uses it and says what to do next), `TestResultAlert` + `describe*Test`, `AiProviderForm`, `ScmConnectionForm`, `ConnectProjectForm` (used by both their pages and the setup wizard), `DeliveryModeInput` + `DELIVERY_MODE_INFO`, `PromptCodeEditor` (CodeMirror with variable autocomplete and an optional diff), `PromptEditor` / `PromptKindTabs` (used by the Prompts page and the project's Prompts tab), `DiffSnippet`, `SkillModeInput`, `RunStatusBadge` + `JOB_TYPE_LABELS`. Number and date formatting lives in `src/utils/format.util.ts` (`formatCost`, `formatCompact`, `formatPercent`, `formatDateTime`, `formatDuration`).
 
 ## Component shape
 
@@ -56,6 +56,18 @@ export const UsersTable = (props: UsersTableProps) => {
 - Mantine components, style props (`p="md"`, `c="dimmed"`) and theme values (`src/app.tsx`). No hex colors or pixel spacing outside the theme.
 - Need real CSS? Add `x.module.css` next to the component and set up `postcss-preset-mantine` then. There's none yet.
 - Every page must work in light and dark mode and down to phone width (`AppShell` collapses the navbar below `sm`).
+
+## Dependencies
+
+- All `@mantine/*` packages are pinned to the same exact version (`@mantine/charts` requires it). Upgrade them together.
+- pnpm refuses releases younger than its minimum release age. Wait or pick the previous version; never add a `minimumReleaseAgeExclude` entry.
+
+## Charts
+
+- Pick the form before the color: a stat tile for a headline number, a meter list (name, bar, figure) for parts of a whole, a table for ranked rows, a chart only for change over time.
+- Charts use `@mantine/charts` with one series color, `var(--mw-series-1)`, set per color scheme in `src/app.tsx` (`cssVariablesResolver`) and checked for contrast on both surfaces. A second series needs a validated categorical palette first; don't pick another Mantine color by eye.
+- A single series has no legend (the title names it). Every chart has the same numbers in a table, at least for screen readers (`VisuallyHidden`).
+- Status is a labelled badge (`RunStatusBadge`), never color alone.
 
 ## Data
 
