@@ -315,6 +315,21 @@ export class GitlabScm implements ScmProvider {
     }
   }
 
+  async listFiles(projectId: string, path: string, ref: string) {
+    try {
+      const entries = await this.paginate<{ path: string; type: string }>(
+        `${this.project(projectId)}/repository/tree`,
+        { path, ref, recursive: true },
+      );
+      return entries
+        .filter((entry) => entry.type === 'blob')
+        .map((entry) => entry.path);
+    } catch (error) {
+      if (error instanceof ScmError && error.status === 404) return [];
+      throw error;
+    }
+  }
+
   async searchCode(
     projectId: string,
     query: string,

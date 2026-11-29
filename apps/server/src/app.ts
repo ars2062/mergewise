@@ -10,6 +10,7 @@ import { aiProvidersRoute } from './routes/ai-providers.route.js';
 import { authRoute } from './routes/auth.route.js';
 import { healthRoute } from './routes/health.route.js';
 import { projectsRoute } from './routes/projects.route.js';
+import { promptsRoute } from './routes/prompts.route.js';
 import { scmConnectionsRoute } from './routes/scm-connections.route.js';
 import { usersRoute } from './routes/users.route.js';
 import { gitlabWebhookRoute } from './routes/webhooks/gitlab.route.js';
@@ -64,6 +65,7 @@ export const buildApp = (options: AppOptions) => {
   app.register(aiProvidersRoute, { dataSource });
   app.register(scmConnectionsRoute, { dataSource });
   app.register(projectsRoute, { dataSource });
+  app.register(promptsRoute, { dataSource });
   app.register(gitlabWebhookRoute, { dataSource, queue });
 
   if (webDir) {

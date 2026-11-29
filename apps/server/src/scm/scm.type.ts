@@ -133,6 +133,8 @@ export type ScmProvider = {
 
   /** @returns The file at `ref`, or `null` when it doesn't exist there. */
   getFile(projectId: string, path: string, ref: string): Promise<string | null>;
+  /** @returns Paths of the files under `path` at `ref`, recursively; empty when the folder doesn't exist. */
+  listFiles(projectId: string, path: string, ref: string): Promise<string[]>;
   searchCode(
     projectId: string,
     query: string,
