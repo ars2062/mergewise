@@ -1,0 +1,39 @@
+name: Bug report
+description: Something doesn't work as documented.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, what you got instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to reproduce
+      placeholder: |
+        1. Connect a project in draft mode
+        2. Open an MR that …
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: mergewise version
+      placeholder: 0.1.0
+    validations:
+      required: true
+  - type: input
+    id: setup
+    attributes:
+      label: Setup
+      description: Install method, GitLab version, AI provider and model.
+      placeholder: Docker Compose, GitLab 17.6 self-managed, LiteLLM with gpt-4.1
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or the run's trace
+      description: Remove tokens, keys and private code first.
+      render: text

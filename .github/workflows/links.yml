@@ -1,0 +1,24 @@
+name: Links
+
+on:
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: lycheeverse/lychee-action@v2
+        with:
+          args: >-
+            --no-progress
+            --exclude 'localhost'
+            --exclude 'example\.(com|org)'
+            --exclude-path docs/conventions
+            README.md CONTRIBUTING.md SECURITY.md 'docs/**/*.md'
+          fail: true
