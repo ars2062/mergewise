@@ -1,0 +1,68 @@
+image:
+  repository: ghcr.io/ars2062/mergewise
+  # Defaults to the chart's appVersion.
+  tag: ''
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+# Secret with the keys DATABASE_URL and SECRET_KEY. Recommended.
+existingSecret: ''
+# Only used when existingSecret is empty; the chart then creates the Secret.
+databaseUrl: ''
+# 32 random bytes, base64: openssl rand -base64 32
+secretKey: ''
+
+# PUBLIC_URL: the address GitLab and browsers use (webhooks, SSO callbacks).
+publicUrl: ''
+# Honour X-Forwarded-* from the ingress controller.
+trustProxy: true
+# ALLOW_CODE_PLUGINS: let admins install npm plugins that run inside the server.
+allowCodePlugins: false
+logLevel: info
+
+# Extra environment variables, e.g. NODE_EXTRA_CA_CERTS.
+env: []
+extraVolumes: []
+extraVolumeMounts: []
+
+service:
+  type: ClusterIP
+  port: 80
+
+ingress:
+  enabled: false
+  className: ''
+  host: review.example.com
+  annotations: {}
+  # - secretName: review-example-com-tls
+  #   hosts: [review.example.com]
+  tls: []
+
+persistence:
+  # Volume for /app/data (installed code plugins).
+  enabled: true
+  size: 1Gi
+  storageClass: ''
+  accessMode: ReadWriteOnce
+
+resources:
+  requests:
+    cpu: 250m
+    memory: 512Mi
+  limits:
+    memory: 1Gi
+
+podAnnotations: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+podSecurityContext:
+  fsGroup: 1000
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop: [ALL]

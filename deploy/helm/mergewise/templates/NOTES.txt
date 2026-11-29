@@ -1,0 +1,13 @@
+mergewise is starting.
+
+{{- if .Values.ingress.enabled }}
+Open https://{{ .Values.ingress.host }} and finish the setup wizard.
+{{- else }}
+Reach it with:
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "mergewise.fullname" . }} 3000:{{ .Values.service.port }}
+Then open http://localhost:3000 and finish the setup wizard.
+{{- end }}
+{{- if not .Values.publicUrl }}
+
+Set publicUrl to the address GitLab can reach, or webhooks and SSO callbacks will use the request's host.
+{{- end }}

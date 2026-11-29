@@ -1,0 +1,31 @@
+[Unit]
+Description=mergewise AI code review
+Documentation=https://ars2062.github.io/mergewise/install/bare-metal
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=mergewise
+Group=mergewise
+WorkingDirectory=/opt/mergewise/src/apps/server
+EnvironmentFile=/etc/mergewise.env
+Environment=npm_config_cache=/opt/mergewise/data/.npm
+ExecStart=/usr/bin/env node dist/main.js
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=60
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/mergewise/data
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,14 @@
+apiVersion: v2
+name: mergewise
+description: Self-hosted AI code review for GitLab merge requests.
+type: application
+version: 0.1.0
+appVersion: '0.1.0'
+home: https://ars2062.github.io/mergewise/
+sources:
+  - https://github.com/ars2062/mergewise
+icon: https://ars2062.github.io/mergewise/logo.svg
+keywords:
+  - code-review
+  - gitlab
+  - ai
