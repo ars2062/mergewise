@@ -15,6 +15,7 @@ import { type DataSource, IsNull } from 'typeorm';
 
 import type { Project } from '../db/entities/project.entity.js';
 import { PromptTemplate } from '../db/entities/prompt-template.entity.js';
+import { loadProjectSkills, skillVariables } from '../plugins/skill.service.js';
 import type { MergeRequest, ScmProvider } from '../scm/index.js';
 import {
   parseRepoPrompt,
@@ -116,8 +117,6 @@ export const buildPromptVariables = async (
     'mr.targetBranch': mr.targetBranch,
     'mr.author': mr.authorUsername,
     conventions: [guide, docs].filter(Boolean).join('\n\n'),
-    'skills.catalog': '',
-    'skills.always': '',
     tags: REVIEW_TAGS.map((t) => `- \`${t.tag}:\` ${t.definition}`).join('\n'),
     language: config.language,
     maxComments: config.maxComments,
@@ -144,7 +143,7 @@ export type RenderPromptOptions = {
 
 /**
  * Resolves the layers for a prompt (default, global, project, repo) and renders it for an MR.
- * @returns The final prompt and the layers it is made of.
+ * @returns The final prompt, the layers it is made of, and the project's skills (for `load_skill`).
  */
 export const renderPrompt = async (options: RenderPromptOptions) => {
   const { dataSource, scm, project, mr, kind, draft } = options;
@@ -174,11 +173,12 @@ export const renderPrompt = async (options: RenderPromptOptions) => {
     return parsed && { source: 'repo', ...parsed };
   };
 
-  const [global, projectLayer, repo, variables] = await Promise.all([
+  const [global, projectLayer, repo, variables, skills] = await Promise.all([
     storedLayer('global'),
     storedLayer('project'),
     repoLayer(),
     buildPromptVariables(scm, project, mr),
+    loadProjectSkills(dataSource, project.id),
   ]);
   const layers = [global, projectLayer, repo].filter(
     (layer): layer is PromptLayer => layer !== null,
@@ -187,8 +187,11 @@ export const renderPrompt = async (options: RenderPromptOptions) => {
     DEFAULT_PROMPTS[kind],
     layers,
   );
-  const prompt = renderTemplate(template, variables)
+  const prompt = renderTemplate(template, {
+    ...variables,
+    ...skillVariables(skills),
+  })
     .replace(/\n{3,}/g, '\n\n')
     .trim();
-  return { prompt, sources };
+  return { prompt, sources, skills };
 };

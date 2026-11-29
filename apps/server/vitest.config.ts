@@ -1,3 +1,6 @@
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { defineConfig } from 'vitest/config';
 
 try {
@@ -18,6 +21,8 @@ const testDatabaseUrl = () => {
 
 process.env.DATABASE_URL = testDatabaseUrl();
 process.env.SECRET_KEY ??= Buffer.alloc(32, 1).toString('base64');
+process.env.ALLOW_CODE_PLUGINS = 'true';
+process.env.PLUGINS_DIR = join(tmpdir(), `mergewise-plugins-${process.pid}`);
 
 export default defineConfig({
   ssr: { resolve: { conditions: ['@mergewise/source', 'node'] } },

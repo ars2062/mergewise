@@ -163,7 +163,7 @@ export const promptsRoute = async (
         projectId: project.externalId,
         iid: body.mrIid,
       });
-      return renderPrompt({
+      const { prompt, sources } = await renderPrompt({
         dataSource,
         scm,
         project,
@@ -171,6 +171,7 @@ export const promptsRoute = async (
         kind: body.kind,
         draft: body.draft,
       });
+      return { prompt, sources };
     },
   );
 };

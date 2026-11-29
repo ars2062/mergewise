@@ -16,6 +16,8 @@ import { createLanguageModel } from '../ai/ai-provider.service.js';
 import { Finding } from '../db/entities/finding.entity.js';
 import { Review } from '../db/entities/review.entity.js';
 import { ReviewComment } from '../db/entities/review-comment.entity.js';
+import { activeCodePlugins } from '../plugins/plugin-registry.service.js';
+import { createLoadSkillTool } from '../plugins/skill.service.js';
 import { renderPrompt } from '../prompts/prompt.service.js';
 import { enqueueJobs } from '../queue/boss.js';
 import {
@@ -141,6 +143,17 @@ export const runReviewJob = async (deps: JobDeps, job: ReviewJob) => {
         loadKnownFingerprints(dataSource, project.id, job.mrIid),
         sinceSha && botUsername ? scm.listDiscussions(mrRef) : [],
       ]);
+    const plugins = await activeCodePlugins(
+      dataSource,
+      { projectId: project.id, projectPath: project.pathWithNamespace, mr },
+      logger,
+    );
+    const skipReason = await plugins?.beforeReview();
+    if (skipReason) {
+      await finish({ status: 'skipped', error: `Skipped by ${skipReason}` });
+      return;
+    }
+    const fragments = (await plugins?.promptFragments()) ?? '';
     const snapshot = { diffRefs: mr.diffRefs, changes };
     const report: ReviewReport = { findings: [], summary: null };
     const openThreads =
@@ -154,7 +167,9 @@ export const runReviewJob = async (deps: JobDeps, job: ReviewJob) => {
 
     const result = await runAgent({
       model: createLanguageModel(project.aiProvider),
-      system: system.prompt,
+      system: fragments
+        ? `${system.prompt}\n\n## From plugins\n\n${fragments}`
+        : system.prompt,
       prompt:
         sinceSha && changedSince
           ? followUpPrompt(job.mrIid, sinceSha, changedSince, openThreads)
@@ -173,6 +188,8 @@ export const runReviewJob = async (deps: JobDeps, job: ReviewJob) => {
           knownFingerprints: known,
           report,
         }),
+        ...createLoadSkillTool(system.skills),
+        ...(await plugins?.tools()),
         ...(openThreads.length > 0 &&
           createResolveFixedThreadTool({
             openThreadIds: new Set(openThreads.map((thread) => thread.id)),
@@ -269,6 +286,18 @@ export const runReviewJob = async (deps: JobDeps, job: ReviewJob) => {
       }
     }
     await finish({ status: 'completed' });
+    await plugins?.afterReview({
+      status: 'completed',
+      summary: review.summary,
+      findings: saved.map((finding) => ({
+        tag: finding.tag,
+        text: finding.text,
+        path: finding.anchor?.path,
+        line: finding.anchor?.line,
+        oldLine: finding.anchor?.oldLine,
+        state: finding.state,
+      })),
+    });
   } catch (error) {
     logger.error({ error, reviewId: review.id }, 'review failed');
     await finish({ status: 'failed', error: describeError(error) });

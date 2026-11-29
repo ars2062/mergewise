@@ -14,6 +14,7 @@ import {
   ReviewComment,
   type ThreadOutcome,
 } from '../db/entities/review-comment.entity.js';
+import { createLoadSkillTool } from '../plugins/skill.service.js';
 import { renderPrompt } from '../prompts/prompt.service.js';
 import type { Discussion, FileChange, ScmProvider } from '../scm/index.js';
 import { linkBotThreads } from '../threads/thread.service.js';
@@ -158,6 +159,7 @@ export const runThreadReplyJob = async (deps: JobDeps, job: ThreadReplyJob) => {
           commits,
           changedSinceLastReview: null,
         }),
+        ...createLoadSkillTool(system.skills),
         ...createConcludeThreadTool(result),
       },
       budget: {

@@ -8,6 +8,17 @@ Repository guidance:
 {{conventions}}
 {{/if}}
 
+{{#if skills.always}}
+## Skills
+
+{{skills.always}}
+{{/if}}
+{{#if skills.catalog}}
+Skills you can load with `load_skill` when they help you weigh the reply:
+
+{{skills.catalog}}
+{{/if}}
+
 ## Pick one outcome with `conclude_thread`
 
 - **reply:** keep the discussion going. Answer the question, or clarify what you meant and how to fix it.

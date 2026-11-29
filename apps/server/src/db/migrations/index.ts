@@ -1,5 +1,6 @@
 import { Auth1795942119851 } from './1795942119851-Auth.js';
 import { Connections1795942812515 } from './1795942812515-Connections.js';
+import { Plugins1795950727138 } from './1795950727138-Plugins.js';
 import { Projects1795947379474 } from './1795947379474-Projects.js';
 import { Prompts1795947880826 } from './1795947880826-Prompts.js';
 import { JobTypes1795949445337 } from './1795949445337-JobTypes.js';
@@ -12,4 +13,5 @@ export const migrations = [
   Prompts1795947880826,
   Reviews1795948610734,
   JobTypes1795949445337,
+  Plugins1795950727138,
 ];

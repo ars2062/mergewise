@@ -1,5 +1,7 @@
 export * from './ai-provider.entity.js';
+export * from './audit-log.entity.js';
 export * from './finding.entity.js';
+export * from './plugin.entity.js';
 export * from './project.entity.js';
 export * from './prompt-template.entity.js';
 export * from './review.entity.js';
@@ -7,4 +9,6 @@ export * from './review-comment.entity.js';
 export * from './review-step.entity.js';
 export * from './scm-connection.entity.js';
 export * from './session.entity.js';
+export * from './skill.entity.js';
+export * from './skill-setting.entity.js';
 export * from './user.entity.js';
