@@ -1,0 +1,94 @@
+import {
+  Button,
+  Group,
+  NumberInput,
+  Select,
+  Stack,
+  Switch,
+  TagsInput,
+  TextInput,
+} from '@mantine/core';
+import { schemaResolver, useForm } from '@mantine/form';
+import { notifications } from '@mantine/notifications';
+import { projectConfigSchema, type ProjectDto } from '@mergewise/shared';
+
+import { useUpdateProjectMutation } from '../../../../api';
+
+export type ReviewSettingsProps = {
+  project: ProjectDto;
+  canEdit: boolean;
+};
+
+const reviewSettingsSchema = projectConfigSchema.pick({
+  language: true,
+  maxComments: true,
+  conventionPaths: true,
+  allowRepoPrompts: true,
+  titleStyle: true,
+});
+
+type Values = ReturnType<typeof reviewSettingsSchema.parse>;
+
+export const ReviewSettings = (props: ReviewSettingsProps) => {
+  const { project, canEdit } = props;
+  const updateProject = useUpdateProjectMutation();
+  const form = useForm<Values>({
+    initialValues: reviewSettingsSchema.parse(project.config),
+    validate: schemaResolver(reviewSettingsSchema, { sync: true }),
+  });
+
+  const save = async (config: Values) => {
+    await updateProject.mutateAsync({ id: project.id, config });
+    notifications.show({ color: 'green', message: 'Review settings saved' });
+  };
+
+  return (
+    <form onSubmit={form.onSubmit(save)}>
+      <Stack maw={560}>
+        <TextInput
+          label="Language"
+          description="Comments, titles and descriptions are written in it."
+          disabled={!canEdit}
+          {...form.getInputProps('language')}
+        />
+        <NumberInput
+          label="Comments per review"
+          description="The most a single review posts. The least important are dropped first."
+          min={1}
+          max={100}
+          disabled={!canEdit}
+          {...form.getInputProps('maxComments')}
+        />
+        <TagsInput
+          label="Convention folders"
+          description="Docs here are offered to the review; it reads the ones that apply to the change."
+          disabled={!canEdit}
+          {...form.getInputProps('conventionPaths')}
+        />
+        <Select
+          label="Title style"
+          data={[
+            { value: 'conventional', label: 'Conventional commits (feat: …)' },
+            { value: 'plain', label: 'Plain sentence' },
+          ]}
+          allowDeselect={false}
+          disabled={!canEdit}
+          {...form.getInputProps('titleStyle')}
+        />
+        <Switch
+          label="Allow prompts from the repository"
+          description="Files in .ai-review/ on the target branch can add to or replace the prompts. Anyone who can merge to that branch can change what the bot is told."
+          disabled={!canEdit}
+          {...form.getInputProps('allowRepoPrompts', { type: 'checkbox' })}
+        />
+        {canEdit && (
+          <Group justify="flex-end">
+            <Button type="submit" loading={updateProject.isPending}>
+              Save
+            </Button>
+          </Group>
+        )}
+      </Stack>
+    </form>
+  );
+};

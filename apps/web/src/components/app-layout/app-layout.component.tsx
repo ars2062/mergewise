@@ -15,6 +15,7 @@ import {
   IconFolders,
   IconGauge,
   IconLogout,
+  IconMessageCode,
   IconSparkles,
   IconUsers,
   type TablerIcon,
@@ -33,6 +34,7 @@ type NavItem = {
 const MAIN_ITEMS: NavItem[] = [
   { label: 'Dashboard', to: '/', icon: IconGauge },
   { label: 'Projects', to: '/projects', icon: IconFolders },
+  { label: 'Prompts', to: '/prompts', icon: IconMessageCode },
 ];
 
 /** Admin-only. */

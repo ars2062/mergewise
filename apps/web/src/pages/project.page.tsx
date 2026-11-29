@@ -4,7 +4,12 @@ import { IconExternalLink } from '@tabler/icons-react';
 import { Link, useParams } from 'react-router';
 
 import { useCurrentUser, useProjectQuery } from '../api';
-import { GeneralSettings, TriggerSettings } from '../components/pages/project';
+import {
+  GeneralSettings,
+  ReviewSettings,
+  TriggerSettings,
+} from '../components/pages/project';
+import { PromptKindTabs } from '../components/prompt-kind-tabs';
 
 export default function ProjectPage() {
   const { id = '' } = useParams();
@@ -29,12 +34,25 @@ export default function ProjectPage() {
         <Tabs.List mb="lg">
           <Tabs.Tab value="general">General</Tabs.Tab>
           <Tabs.Tab value="triggers">Triggers</Tabs.Tab>
+          <Tabs.Tab value="review">Review</Tabs.Tab>
+          <Tabs.Tab value="prompts">Prompts</Tabs.Tab>
         </Tabs.List>
         <Tabs.Panel value="general">
           <GeneralSettings project={project.data} canEdit={canEdit} />
         </Tabs.Panel>
         <Tabs.Panel value="triggers">
           <TriggerSettings project={project.data} canEdit={canEdit} />
+        </Tabs.Panel>
+        <Tabs.Panel value="review">
+          <ReviewSettings project={project.data} canEdit={canEdit} />
+        </Tabs.Panel>
+        <Tabs.Panel value="prompts">
+          <PromptKindTabs
+            scope="project"
+            projectId={project.data.id}
+            canEdit={canEdit}
+            canPreview={canEdit}
+          />
         </Tabs.Panel>
       </Tabs>
     </Stack>
