@@ -15,7 +15,12 @@
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",
     "lint": "eslint .",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "docs:dev": "vitepress dev docs",
+    "docs:build": "vitepress build docs",
+    "docs:preview": "vitepress preview docs",
+    "changeset": "changeset",
+    "release": "pnpm --filter @mergewise/plugin-sdk build && changeset publish"
   },
   "lint-staged": {
     "*.{js,mjs,cjs,ts,mts,cts,tsx}": [
@@ -25,6 +30,7 @@
     "*.{json,md,yml,yaml,css,html}": "prettier --write"
   },
   "devDependencies": {
+    "@changesets/cli": "^3.1.0",
     "@eslint/js": "^10.0.1",
     "@types/node": "^24.19.4",
     "eslint": "^10.16.0",
@@ -37,6 +43,7 @@
     "lint-staged": "^17.6.3",
     "prettier": "^3.10.1",
     "typescript": "~6.0.3",
-    "typescript-eslint": "^8.74.0"
+    "typescript-eslint": "^8.74.0",
+    "vitepress": "1.6.4"
   }
 }

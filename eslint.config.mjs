@@ -7,7 +7,15 @@ import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
-  { ignores: ['**/dist', '**/coverage', '**/src/db/migrations'] },
+  {
+    ignores: [
+      '**/dist',
+      '**/coverage',
+      '**/src/db/migrations',
+      'docs/.vitepress/cache',
+      'docs/.vitepress/dist',
+    ],
+  },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
