@@ -53,3 +53,26 @@ describe('updateAiProviderBodySchema', () => {
     expect(result).toEqual({ name: 'x', apiKey: null });
   });
 });
+
+describe('token prices', () => {
+  const base = { name: 'x', kind: 'openai', model: 'm', apiKey: 'k' };
+
+  it('reads blank as unknown and text as a number', () => {
+    expect(
+      createAiProviderBodySchema.parse({
+        ...base,
+        inputPricePerMillion: '',
+        outputPricePerMillion: '2.5',
+      }),
+    ).toMatchObject({ inputPricePerMillion: null, outputPricePerMillion: 2.5 });
+  });
+
+  it('rejects negative prices', () => {
+    expect(
+      createAiProviderBodySchema.safeParse({
+        ...base,
+        inputPricePerMillion: -1,
+      }).success,
+    ).toBe(false);
+  });
+});

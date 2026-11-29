@@ -6,6 +6,12 @@ import {
   nullableUrlSchema,
 } from './form.schema.js';
 
+/** USD per million tokens. Blank means unknown. */
+const pricePerMillionSchema = z.preprocess(
+  (value) => (value === '' || value === undefined ? null : value),
+  z.coerce.number().min(0).max(10_000).nullable(),
+);
+
 export const AI_PROVIDER_KINDS = [
   'openai-compatible',
   'openai',
@@ -33,6 +39,8 @@ export const createAiProviderBodySchema = z
     baseUrl: nullableUrlSchema,
     region: nullableTextSchema,
     apiKey: nullableTextSchema,
+    inputPricePerMillion: pricePerMillionSchema,
+    outputPricePerMillion: pricePerMillionSchema,
   })
   .superRefine((value, context) => {
     if (NEEDS_BASE_URL.includes(value.kind) && !value.baseUrl) {
@@ -65,6 +73,8 @@ export const updateAiProviderBodySchema = z.object({
   baseUrl: nullableUrlSchema.optional(),
   region: nullableTextSchema.optional(),
   apiKey: nullableTextSchema.optional(),
+  inputPricePerMillion: pricePerMillionSchema.optional(),
+  outputPricePerMillion: pricePerMillionSchema.optional(),
 });
 
 export type CreateAiProviderBody = z.input<typeof createAiProviderBodySchema>;
@@ -78,6 +88,9 @@ export type AiProviderDto = {
   baseUrl: string | null;
   region: string | null;
   hasApiKey: boolean;
+  /** USD per million tokens; `null` when unknown, so cost isn't shown. */
+  inputPricePerMillion: number | null;
+  outputPricePerMillion: number | null;
   createdAt: string;
 };
 
