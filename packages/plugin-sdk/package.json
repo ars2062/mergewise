@@ -1,0 +1,29 @@
+{
+  "name": "@mergewise/plugin-sdk",
+  "version": "0.1.0",
+  "description": "Types and helpers for writing mergewise code plugins.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": {
+      "@mergewise/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit"
+  },
+  "peerDependencies": {
+    "ai": ">=7",
+    "zod": ">=4"
+  },
+  "devDependencies": {
+    "ai": "^7.0.184",
+    "zod": "^4.6.7"
+  }
+}
