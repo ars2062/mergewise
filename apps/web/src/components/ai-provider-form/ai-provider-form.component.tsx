@@ -1,6 +1,7 @@
 import {
   Button,
   Group,
+  NumberInput,
   PasswordInput,
   Select,
   Stack,
@@ -38,6 +39,8 @@ type Values = {
   baseUrl: string;
   region: string;
   apiKey: string;
+  inputPricePerMillion: string | number;
+  outputPricePerMillion: string | number;
 };
 
 const toValues = (provider?: AiProviderDto): Values => ({
@@ -47,6 +50,8 @@ const toValues = (provider?: AiProviderDto): Values => ({
   baseUrl: provider?.baseUrl ?? '',
   region: provider?.region ?? '',
   apiKey: '',
+  inputPricePerMillion: provider?.inputPricePerMillion ?? '',
+  outputPricePerMillion: provider?.outputPricePerMillion ?? '',
 });
 
 /**
@@ -74,6 +79,8 @@ export const AiProviderForm = (props: AiProviderFormProps) => {
           model: values.model,
           baseUrl: values.baseUrl,
           region: values.region,
+          inputPricePerMillion: values.inputPricePerMillion,
+          outputPricePerMillion: values.outputPricePerMillion,
           ...(values.apiKey.trim() && { apiKey: values.apiKey }),
         })
       : await createProvider.mutateAsync(values);
@@ -115,6 +122,24 @@ export const AiProviderForm = (props: AiProviderFormProps) => {
             {...form.getInputProps('region')}
           />
         )}
+        <Group grow align="flex-start">
+          <NumberInput
+            label="Input price"
+            description="USD per million tokens"
+            min={0}
+            decimalScale={4}
+            placeholder="Unknown"
+            {...form.getInputProps('inputPricePerMillion')}
+          />
+          <NumberInput
+            label="Output price"
+            description="USD per million tokens"
+            min={0}
+            decimalScale={4}
+            placeholder="Unknown"
+            {...form.getInputProps('outputPricePerMillion')}
+          />
+        </Group>
         <PasswordInput
           label="API key"
           placeholder={

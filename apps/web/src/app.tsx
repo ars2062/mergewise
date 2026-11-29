@@ -1,7 +1,12 @@
 import '@mantine/core/styles.css';
 import '@mantine/notifications/styles.css';
+import '@mantine/charts/styles.css';
 
-import { createTheme, MantineProvider } from '@mantine/core';
+import {
+  createTheme,
+  type CSSVariablesResolver,
+  MantineProvider,
+} from '@mantine/core';
 import { ModalsProvider } from '@mantine/modals';
 import { Notifications, notifications } from '@mantine/notifications';
 import {
@@ -19,6 +24,13 @@ const theme = createTheme({
   defaultRadius: 'md',
 });
 
+/** Chart series color, stepped per scheme (validated for contrast on each surface). */
+const cssVariablesResolver: CSSVariablesResolver = () => ({
+  variables: {},
+  light: { '--mw-series-1': '#257de0' },
+  dark: { '--mw-series-1': '#338ced' },
+});
+
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
@@ -34,7 +46,11 @@ const queryClient = new QueryClient({
 });
 
 export const App = () => (
-  <MantineProvider theme={theme} defaultColorScheme="auto">
+  <MantineProvider
+    theme={theme}
+    defaultColorScheme="auto"
+    cssVariablesResolver={cssVariablesResolver}
+  >
     <Notifications position="top-right" />
     <QueryClientProvider client={queryClient}>
       <ModalsProvider>

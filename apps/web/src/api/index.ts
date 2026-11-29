@@ -5,5 +5,6 @@ export * from './inbox.query';
 export * from './plugins.query';
 export * from './projects.query';
 export * from './prompts.query';
+export * from './reviews.query';
 export * from './scm-connections.query';
 export * from './users.query';

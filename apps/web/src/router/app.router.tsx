@@ -20,6 +20,11 @@ export const appRouter = createBrowserRouter([
           { path: 'projects', ...page(() => import('../pages/projects.page')) },
           { path: 'prompts', ...page(() => import('../pages/prompts.page')) },
           { path: 'inbox', ...page(() => import('../pages/inbox.page')) },
+          { path: 'reviews', ...page(() => import('../pages/reviews.page')) },
+          {
+            path: 'reviews/:id',
+            ...page(() => import('../pages/review.page')),
+          },
           {
             path: 'projects/:id',
             ...page(() => import('../pages/project.page')),

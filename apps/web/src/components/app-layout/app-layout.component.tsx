@@ -17,6 +17,7 @@ import {
   IconGauge,
   IconHistory,
   IconInbox,
+  IconListCheck,
   IconLogout,
   IconMessageCode,
   IconPuzzle,
@@ -38,6 +39,7 @@ type NavItem = {
 const MAIN_ITEMS: NavItem[] = [
   { label: 'Dashboard', to: '/', icon: IconGauge },
   { label: 'Inbox', to: '/inbox', icon: IconInbox },
+  { label: 'Reviews', to: '/reviews', icon: IconListCheck },
   { label: 'Projects', to: '/projects', icon: IconFolders },
   { label: 'Prompts', to: '/prompts', icon: IconMessageCode },
 ];
