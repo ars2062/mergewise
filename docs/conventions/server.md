@@ -41,7 +41,7 @@ pnpm dev                     # tsx watch, loads ../../.env
   ```sh
   pnpm --filter @mergewise/server migration:generate src/db/migrations/<PascalName>
   ```
-  Add the generated class to the array in `src/db/migrations/index.ts`, review the SQL, and commit both with the entity change. Migrations run on boot (`migrationsRun: true`); `migration:run` / `migration:revert` exist for manual use.
+  Run `migration:run` first so the dev database is current (otherwise the generated file repeats older migrations). Add the generated class to the array in `src/db/migrations/index.ts`, review the SQL, and commit both with the entity change. Migrations run on boot (`migrationsRun: true`); `migration:run` / `migration:revert` exist for manual use.
 
 ## Routes
 
@@ -70,6 +70,15 @@ pnpm dev                     # tsx watch, loads ../../.env
 - Repository content that goes into a prompt (AGENTS.md, convention list, repo prompts, MR template) is read from the **target branch**, never the MR's head, so an MR can't rewrite its own review instructions.
 - Templates use `{{name}}` and `{{#if name}}…{{else}}…{{/if}}` (no nesting), rendered by `renderTemplate` in `@mergewise/shared`. A new variable: add it to `PROMPT_VARIABLES` (shared, drives validation and editor autocomplete) and fill it in `buildPromptVariables` (`src/prompts/prompt.service.ts`). Saving a template with an unknown variable is a 400; `prompt.service.test.ts` checks the defaults.
 - Every save inserts a new `PromptTemplate` version; the newest is current. "Reset to default" is a version with `body: null`.
+
+## Agent and reviews
+
+- `runAgent` (`src/agent/agent.service.ts`) is the only tool loop. It enforces the step, token and time budgets from the project config and reports every tool call, which jobs store as `ReviewStep` rows (the trace).
+- Tools live in `src/agent/tools/*.tool.ts` as factories over a context object (`createMrReadTools`, `createReviewReportTools`). Read tools are shared by every job; tool names must match the default prompts.
+- Guardrails are code, not prompt text: tag required, anchor must be a diff line (`checkAnchor`), repeats dropped by fingerprint, the comment limit trims by tag severity (`selectFindingsToPost`), head checked before posting. A refusal is returned as `{ error }` so the model can correct itself.
+- Anything people wrote (descriptions, diffs, files, comments) reaches the model through `wrapUntrusted`, which also runs `redactSecrets`. New tools must do the same.
+- Delivery goes through `postFindings` / `upsertSummaryNote` (`src/reviews/delivery.service.ts`), for jobs and the inbox alike. Each posted comment is a `ReviewComment`, which thread replies and dedupe rely on.
+- Job tests drive `runReviewJob` with `scriptedModel` (`src/test/scripted-model.util.ts`) and `stubFakeGitlab` (`src/test/fake-gitlab.util.ts`), and assert the exact GitLab writes.
 
 ## Webhooks and jobs
 
