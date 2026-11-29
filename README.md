@@ -17,6 +17,13 @@
   <a href="https://ars2062.github.io/mergewise/"><img src="https://img.shields.io/badge/docs-vitepress-646cff" alt="Docs" /></a>
 </p>
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/public/screenshot-dark.png" />
+    <img src="docs/public/screenshot-light.png" alt="The mergewise dashboard: reviews per day, comments by tag and thread outcomes" />
+  </picture>
+</p>
+
 ---
 
 Connect a GitLab project and every merge request gets a review the way a careful teammate would write it: a few short comments, each tagged `bug:`, `suggested:`, `question:` or `nit:`, on the exact line, with the fix. You decide whether they go out as GitLab draft notes, straight to the MR, or through an inbox where you pick and reword them first. Reply to a comment and the bot answers, accepts a good reason, confirms a fix, or holds its point.
