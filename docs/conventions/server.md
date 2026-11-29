@@ -56,6 +56,10 @@ pnpm dev                     # tsx watch, loads ../../.env
 - Protect a route with `preHandler: requireRole('viewer' | 'maintainer' | 'admin')`, or a whole route file with `app.addHook('preHandler', requireRole(...))`. Read the user with `currentUser(request)`.
 - Never return entities directly; map them to the DTOs in `@mergewise/shared` (`toUserDto`), so secrets like `passwordHash` can't leak.
 - Login and setup are rate-limited per IP with `config: { rateLimit: … }` (in-memory, single instance).
+- Single sign-on (`src/auth/sso.service.ts`): OIDC and GitLab go through `openid-client` (discovery, PKCE S256, state and nonce checked); GitHub uses its own OAuth with PKCE and only a verified primary email. The pending sign-in lives in the `mergewise_sso` cookie, sealed with `encryptSecret` and valid for 10 minutes. Redirect targets go through `safeReturnTo` (same-site paths only).
+- `resolveSsoUser` is the only place that maps a provider profile to a user: known identity → that user; else a user with the same **verified** email gets linked; else sign-up with the provider's default role if allowed. Allowed email domains apply first. Never link on an unverified email.
+- SSO-only users have `passwordHash: null`; the password login treats them like a wrong password. Callback URLs come from `publicUrl` (`src/http/public-url.util.ts`), so set `PUBLIC_URL` behind a proxy.
+- SSO tests run a fake OIDC provider (`sso.route.test.ts`): real RS256 ID tokens from `jose`, a token endpoint that checks the PKCE verifier.
 
 ## Tests
 
