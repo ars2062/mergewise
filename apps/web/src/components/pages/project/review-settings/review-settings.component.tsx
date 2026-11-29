@@ -26,6 +26,8 @@ const reviewSettingsSchema = projectConfigSchema.pick({
   allowRepoPrompts: true,
   titleStyle: true,
   dryRun: true,
+  maxBotReplies: true,
+  dismissKeywords: true,
   maxSteps: true,
   maxTotalTokens: true,
   timeoutMinutes: true,
@@ -84,6 +86,20 @@ export const ReviewSettings = (props: ReviewSettingsProps) => {
           description="Files in .ai-review/ on the target branch can add to or replace the prompts. Anyone who can merge to that branch can change what the bot is told."
           disabled={!canEdit}
           {...form.getInputProps('allowRepoPrompts', { type: 'checkbox' })}
+        />
+        <NumberInput
+          label="Bot replies per thread"
+          description="After this many replies the bot stops and the thread waits for a person."
+          min={0}
+          max={20}
+          disabled={!canEdit}
+          {...form.getInputProps('maxBotReplies')}
+        />
+        <TagsInput
+          label="Dismissal words"
+          description="A short reply with one of these resolves the bot's thread right away, without asking the model."
+          disabled={!canEdit}
+          {...form.getInputProps('dismissKeywords')}
         />
         <Switch
           label="Dry run"

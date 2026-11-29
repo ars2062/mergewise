@@ -18,6 +18,10 @@ export const PROMPT_KIND_INFO: Record<
     label: 'MR title',
     description: 'How titles are written when the title marker is used.',
   },
+  ask: {
+    label: 'Questions',
+    description: 'How the bot answers `/ai-review ask …` comments.',
+  },
   'mr-description': {
     label: 'MR description',
     description:
