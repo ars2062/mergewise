@@ -18,6 +18,18 @@ export const projectConfigSchema = z.object({
   descriptionMarker: markerSchema.default('ai-auto-description'),
   /** Comment prefix for commands (`/ai-review`, `/ai-review describe`, `/ai-review ask …`). */
   commandPrefix: markerSchema.default('/ai-review'),
+  /** Language the bot writes comments, titles and descriptions in. */
+  language: markerSchema.default('English'),
+  /** Most comments one review posts; the rest are dropped by severity. */
+  maxComments: z.number().int().min(1).max(100).default(15),
+  /** Folders with convention docs the review reads when they're relevant. */
+  conventionPaths: z.array(markerSchema).max(10).default(['docs/conventions']),
+  /**
+   * Lets `.ai-review/<kind>.md` on the target branch change the prompts. Read from the target
+   * branch, never the MR's own head, so an MR can't rewrite its own review.
+   */
+  allowRepoPrompts: z.boolean().default(false),
+  titleStyle: z.enum(['conventional', 'plain']).default('conventional'),
 });
 
 export type ProjectConfig = z.infer<typeof projectConfigSchema>;
