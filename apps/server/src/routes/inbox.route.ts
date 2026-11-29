@@ -49,6 +49,7 @@ export const inboxRoute = async (
     async (): Promise<InboxReviewDto[]> => {
       const completed = await reviews.find({
         where: {
+          jobType: 'review',
           deliveryMode: 'approval',
           isDryRun: false,
           status: 'completed',

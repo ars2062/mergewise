@@ -1,22 +1,62 @@
 import type { PgBoss } from 'pg-boss';
 
-import type { ReviewJob } from './job.type.js';
-import { type JobDeps, runReviewJob } from './review.job.js';
+import { runAskJob } from './ask.job.js';
+import type {
+  AskJob,
+  JobName,
+  MrAutofillJob,
+  ReviewJob,
+  ThreadReplyJob,
+} from './job.type.js';
+import type { JobDeps } from './job-run.util.js';
+import { runMrAutofillJob } from './mr-autofill.job.js';
+import { runReviewJob } from './review.job.js';
+import { runThreadReplyJob } from './thread-reply.job.js';
 
+export * from './ask.job.js';
 export * from './job.type.js';
+export * from './job-run.util.js';
+export * from './mr-autofill.job.js';
 export * from './review.job.js';
+export * from './thread-reply.job.js';
 
-const REVIEW_CONCURRENCY = 2;
+type Handlers = {
+  review: (deps: JobDeps, job: ReviewJob) => Promise<void>;
+  mrAutofill: (deps: JobDeps, job: MrAutofillJob) => Promise<void>;
+  threadReply: (deps: JobDeps, job: ThreadReplyJob) => Promise<void>;
+  ask: (deps: JobDeps, job: AskJob) => Promise<void>;
+};
+
+const HANDLERS: Handlers = {
+  review: runReviewJob,
+  mrAutofill: runMrAutofillJob,
+  threadReply: runThreadReplyJob,
+  ask: runAskJob,
+};
+
+/** Workers per queue in this process. */
+const CONCURRENCY: Record<JobName, number> = {
+  review: 2,
+  mrAutofill: 2,
+  threadReply: 4,
+  ask: 2,
+};
 
 /**
- * Starts the queue workers in this process.
+ * Starts a worker for every queue in this process.
  */
 export const registerWorkers = async (boss: PgBoss, deps: JobDeps) => {
-  await boss.work<ReviewJob>(
-    'review',
-    { localConcurrency: REVIEW_CONCURRENCY },
-    async (jobs) => {
-      for (const job of jobs) await runReviewJob(deps, job.data);
-    },
-  );
+  for (const name of Object.keys(HANDLERS) as JobName[]) {
+    const handler = HANDLERS[name] as (
+      deps: JobDeps,
+      job: unknown,
+    ) => Promise<void>;
+    await boss.work(
+      name,
+      { localConcurrency: CONCURRENCY[name] },
+      async (jobs) => {
+        for (const job of jobs) await handler(deps, job.data);
+      },
+    );
+  }
 };

@@ -36,6 +36,7 @@ export const REPO_PROMPT_PATHS: Record<PromptKind, string> = {
   'thread-reply': '.ai-review/thread-reply.md',
   'mr-title': '.ai-review/mr-title.md',
   'mr-description': '.ai-review/mr-description.md',
+  ask: '.ai-review/ask.md',
 };
 
 const GUIDE_FILES = ['AGENTS.md', 'CLAUDE.md', 'CONTRIBUTING.md'];

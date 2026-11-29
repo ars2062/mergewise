@@ -20,7 +20,7 @@ import { ReviewComment } from '../db/entities/review-comment.entity.js';
 import { ReviewStep } from '../db/entities/review-step.entity.js';
 import { ScmConnection } from '../db/entities/scm-connection.entity.js';
 import { createTestApp, type TestApp } from '../test/app.util.js';
-import { stubFakeGitlab } from '../test/fake-gitlab.util.js';
+import { fakeDiscussion, stubFakeGitlab } from '../test/fake-gitlab.util.js';
 import { scriptedModel } from '../test/scripted-model.util.js';
 import type { ReviewJob } from './job.type.js';
 import { runReviewJob } from './review.job.js';
@@ -340,6 +340,54 @@ describe('review job', () => {
           c.query.get('from') === 'head1',
       ),
     ).toBe(true);
+  });
+
+  it('resolves its own threads that new commits fixed, and only those', async () => {
+    await useMode('draft');
+    stubFakeGitlab({ heads: ['head1'] });
+    await run();
+    vi.unstubAllGlobals();
+
+    model.current = scriptedModel([
+      [
+        {
+          tool: 'resolve_fixed_thread',
+          input: { discussionId: 'd5', reason: 'divisor checked' },
+        },
+        {
+          tool: 'resolve_fixed_thread',
+          input: { discussionId: 'd6', reason: 'not mine' },
+        },
+      ],
+      [{ tool: 'finish_review', input: { summary: 'Fix looks right.' } }],
+    ]);
+    const gitlab = stubFakeGitlab({
+      heads: ['head2'],
+      discussions: [
+        fakeDiscussion('d5', [{ author: 'review-bot', body: BUG }]),
+        fakeDiscussion('d6', [{ author: 'dev', body: 'question: why?' }]),
+      ],
+    });
+    await run({ mode: 'incremental' });
+
+    const threadWrites = gitlab
+      .writes()
+      .filter((c) => c.path.includes('/discussions/'))
+      .map((c) => `${c.method} ${c.path.split('/merge_requests/12/')[1]}`);
+    expect(threadWrites).toEqual([
+      'POST discussions/d5/notes',
+      'PUT discussions/d5',
+    ]);
+    expect(
+      gitlab.writes().find((c) => c.path.endsWith('d5/notes'))?.body,
+    ).toEqual({
+      body: 'fixed in head2.',
+    });
+    expect(
+      await dataSource
+        .getRepository(ReviewComment)
+        .findOneBy({ discussionId: 'd5' }),
+    ).toMatchObject({ threadOutcome: 'fixed' });
   });
 
   it('fails clearly without an AI provider', async () => {

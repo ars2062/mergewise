@@ -8,9 +8,10 @@ import {
   PrimaryGeneratedColumn,
 } from 'typeorm';
 
+import type { JobName } from '../../jobs/job.type.js';
 import { Project } from './project.entity.js';
 
-/** One run of the review job on one MR head. */
+/** One run of a job (review, thread reply, autofill, question) on one MR head, with its trace. */
 @Entity({ name: 'reviews' })
 @Index(['projectId', 'mrIid', 'createdAt'])
 export class Review {
@@ -32,8 +33,12 @@ export class Review {
   @Column({ type: 'text' })
   mrWebUrl: string;
 
-  @Column({ type: 'text' })
-  mode: 'full' | 'incremental';
+  @Column({ type: 'text', default: 'review' })
+  jobType: JobName;
+
+  /** Review jobs only. */
+  @Column({ type: 'text', nullable: true })
+  mode: 'full' | 'incremental' | null;
 
   @Column({ type: 'text' })
   status: ReviewStatus;

@@ -61,6 +61,10 @@ export class ReviewComment {
   @Column({ type: 'int', default: 0 })
   botReplyCount: number;
 
+  /** Set when the bot stopped replying (reply limit) and a person should look. */
+  @Column({ type: 'boolean', default: false })
+  needsHuman: boolean;
+
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;
 }

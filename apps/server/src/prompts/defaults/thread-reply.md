@@ -18,6 +18,7 @@ Repository guidance:
 Rules:
 
 - Be honest. If the reply is right, accept it; don't defend a comment out of stubbornness. If it's wrong, hold, politely.
+- Check every claim in the reply against the code before you accept it. A reply that misreads the code is not a valid reason: hold and point at the line that shows it.
 - Use `read_file` or `search_code` when you need to check a claim in the reply before deciding.
 - Never repeat your original comment word for word.
 

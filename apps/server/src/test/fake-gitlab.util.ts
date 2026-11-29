@@ -13,8 +13,35 @@ export type FakeGitlabOptions = {
   diff?: string;
   isDraft?: boolean;
   labels?: string[];
+  title?: string;
+  description?: string;
   discussions?: unknown[];
 };
+
+/** A discussion as GitLab returns it; the first note is the thread starter. */
+export const fakeDiscussion = (
+  id: string,
+  notes: { author: string; body: string }[],
+  options: { isResolved?: boolean; line?: number } = {},
+) => ({
+  id,
+  notes: notes.map((note, index) => ({
+    id: Number(`${id.replace(/\D/g, '') || 1}${index}`),
+    body: note.body,
+    author: { username: note.author },
+    system: false,
+    created_at: '2026-01-01T00:00:00Z',
+    resolvable: true,
+    resolved: options.isResolved ?? false,
+    position: {
+      position_type: 'text',
+      new_path: 'src/a.ts',
+      old_path: 'src/a.ts',
+      new_line: options.line ?? 3,
+      old_line: null,
+    },
+  })),
+});
 
 export const FAKE_DIFF = [
   '@@ -1,3 +1,4 @@',
@@ -52,8 +79,8 @@ export const stubFakeGitlab = (options: FakeGitlabOptions = {}) => {
       const head = heads.length > 1 ? heads.shift()! : heads[0];
       return Response.json({
         iid: 12,
-        title: 'Change constants',
-        description: 'Bumps a.',
+        title: options.title ?? 'Change constants',
+        description: options.description ?? 'Bumps a.',
         source_branch: 'feature',
         target_branch: 'main',
         state: 'opened',
@@ -89,6 +116,13 @@ export const stubFakeGitlab = (options: FakeGitlabOptions = {}) => {
     }
     if (route === `POST ${MR}/notes`) return Response.json({ id: id() });
     if (route.startsWith(`PUT ${MR}/notes/`)) return Response.json({});
+    if (method === 'POST' && /\/discussions\/[^/]+\/notes$/.test(path)) {
+      return Response.json({ id: id() });
+    }
+    if (method === 'PUT' && /\/discussions\/[^/]+$/.test(path)) {
+      return Response.json({});
+    }
+    if (route === `PUT ${MR}`) return Response.json({});
     if (route === 'GET /api/v4/projects/3/repository/compare') {
       return Response.json({ diffs: [{ new_path: 'src/a.ts' }] });
     }
