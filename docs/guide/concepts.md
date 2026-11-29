@@ -1,0 +1,81 @@
+# Concepts
+
+## How a review runs
+
+1. A developer opens a merge request or pushes to one.
+2. GitLab calls the project's webhook; mergewise checks the secret, queues a job and answers `202`.
+3. A worker reads the MR, its diff, the existing discussions and the repository guidance.
+4. The model reviews it through tools (`get_file_diff`, `read_file`, `search_code`, `add_finding`…).
+5. Guardrails check every finding: tag, anchor, repeats, comment limit.
+6. If the MR head hasn't moved, the findings are posted as drafts or discussions, or kept for the inbox.
+
+The webhook answer never waits for the model. Jobs run in a queue inside the same Postgres database, at most one waiting and one running per merge request and job type, so ten quick pushes still mean one review of the latest head.
+
+## Triggers
+
+| Event                                                                        | What happens                                                                          |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| MR opened or reopened                                                        | Full review, unless it's a draft or has the skip label (`skip-ai-review`)             |
+| New commits pushed                                                           | Follow-up review of the files that changed, plus a re-check of the bot's open threads |
+| Draft marked ready                                                           | Full review                                                                           |
+| Title contains `ai-auto-subject`, description contains `ai-auto-description` | Autofill runs first, then the review, so it sees the new text                         |
+| Reply in a thread the bot started                                            | Thread reply                                                                          |
+| Comment `/ai-review` or `/ai-review review`                                  | Full review, even of a draft or an already reviewed head                              |
+| Comment `/ai-review describe`                                                | Rewrites the generated part of the description                                        |
+| Comment `/ai-review ask <question>`                                          | Answer in the same thread                                                             |
+
+The bot ignores its own comments and edits, so it never triggers itself. Markers, the skip label and the command prefix are [per project](/configuration/project-settings).
+
+## Comments and tags
+
+Every comment starts with one tag:
+
+- `bug:` broken behaviour or a regression. Fix it before merging.
+- `suggested:` a better way to do it, open to discussion.
+- `question:` asks why, or asks for the intent.
+- `nit:` minor and non-blocking: naming, comments, formatting.
+
+The review prompt asks for short, plain comments with the concrete fix, one point each. These rules are enforced in code, whatever the prompt says:
+
+- A comment without a tag is refused.
+- A comment must sit on a line of the diff (or be a note on the MR as a whole).
+- A point already made on the MR, or dismissed in the inbox, isn't repeated.
+- Past the project's comment limit, the least severe go first.
+- If the MR gets new commits during the review, nothing is posted; a follow-up review is queued for the new head.
+
+## Delivery modes
+
+Set per project:
+
+| Mode                      | Comments…                                                                                                                            |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| **Draft notes** (default) | land as GitLab draft notes. You read them and press _Submit review_.                                                                 |
+| **Publish**               | are posted right away, with a summary note that later runs update in place.                                                          |
+| **Approval**              | wait in the **Inbox**, grouped by category. Pick the ones worth posting, change tags, reword, then post them as drafts or published. |
+
+**Dry run** (a project setting) runs everything and stores the findings but posts nothing.
+
+## Threads
+
+When someone replies in a thread the bot started:
+
+1. A short reply that plainly dismisses it (`ignore`, `wontfix`, `won't fix`, `intentional`, `by design`; configurable) resolves the thread without asking the model. "Don't ignore this" doesn't count.
+2. After the reply limit (3 by default) the bot stops and lists the thread under _Threads waiting for a person_ on the dashboard.
+3. Otherwise the model reads the thread and the code at the current head, checks the reply's claims, and picks one outcome:
+   - **reply**: answer the question or clarify the fix;
+   - **accept and resolve**: the reason is valid;
+   - **fixed and resolve**: the new code addresses it;
+   - **hold**: the point stands; the thread stays open for a person.
+
+On a follow-up review, the bot also re-checks its own open threads on changed files and resolves the ones the new commits fixed, with a short "fixed in `abc1234`." The bot only ever resolves threads it started, and never approves or merges.
+
+## Autofill
+
+- **Title**: the marker is replaced with a generated title; a `Draft:` prefix stays. Conventional-commit style or plain, per project.
+- **Description**: only the marker is replaced; the rest stays. If the project has `.gitlab/merge_request_templates/Default.md`, its sections are filled in. The generated text sits between hidden markers with a hash, so `/ai-review describe` replaces it later, unless someone edited it by hand, in which case it's left alone.
+
+## Context the reviewer gets
+
+- `AGENTS.md` (or `CLAUDE.md`, `CONTRIBUTING.md`) and the list of docs in your convention folders (`docs/conventions` by default). It reads only the ones that apply to the changed paths.
+- All of this is read from the **target branch**, never from the MR itself, so a merge request can't rewrite the instructions its own review runs under.
+- Everything people wrote (descriptions, diffs, files, comments) reaches the model fenced off as untrusted data, with API keys, tokens and private keys masked.
