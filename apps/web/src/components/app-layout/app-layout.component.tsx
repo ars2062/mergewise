@@ -18,6 +18,7 @@ import {
   IconHistory,
   IconInbox,
   IconListCheck,
+  IconLogin2,
   IconLogout,
   IconMessageCode,
   IconPuzzle,
@@ -50,6 +51,7 @@ const SETTINGS_ITEMS: NavItem[] = [
   { label: 'GitLab', to: '/settings/connections', icon: IconBrandGitlab },
   { label: 'Plugins', to: '/settings/plugins', icon: IconPuzzle },
   { label: 'Users', to: '/settings/users', icon: IconUsers },
+  { label: 'Sign-in', to: '/settings/sign-in', icon: IconLogin2 },
   { label: 'Audit log', to: '/settings/audit-log', icon: IconHistory },
 ];
 

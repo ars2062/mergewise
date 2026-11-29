@@ -49,6 +49,10 @@ export const appRouter = createBrowserRouter([
                 ...page(() => import('../pages/audit-log.page')),
               },
               {
+                path: 'settings/sign-in',
+                ...page(() => import('../pages/auth-providers.page')),
+              },
+              {
                 path: 'settings/users',
                 ...page(() => import('../pages/users.page')),
               },

@@ -67,7 +67,15 @@ export const UsersTable = (props: UsersTableProps) => {
                     </Text>
                   )}
                 </Table.Td>
-                <Table.Td>{user.email}</Table.Td>
+                <Table.Td>
+                  {user.email}
+                  {!user.hasPassword && (
+                    <Text span c="dimmed" size="xs">
+                      {' '}
+                      · single sign-on only
+                    </Text>
+                  )}
+                </Table.Td>
                 <Table.Td>
                   <Select
                     size="xs"

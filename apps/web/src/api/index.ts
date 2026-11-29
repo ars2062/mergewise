@@ -1,5 +1,6 @@
 export * from './ai-providers.query';
 export * from './auth.query';
+export * from './auth-providers.query';
 export * from './client.util';
 export * from './inbox.query';
 export * from './plugins.query';
