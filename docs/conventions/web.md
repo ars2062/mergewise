@@ -30,7 +30,7 @@ src/api/                            # fetch client + TanStack Query hooks
 src/router/app.router.tsx           # routes
 ```
 
-Reuse before you build: check `src/components/` first, then Mantine. Shared so far: `AppLayout`, `RequireAuth`, `AuthCard`, `EmptyState` (every empty list uses it and says what to do next), `TestResultAlert` + `describe*Test`, `AiProviderForm`, `ScmConnectionForm`, `ConnectProjectForm` (used by both their pages and the setup wizard), `DeliveryModeInput` + `DELIVERY_MODE_INFO`.
+Reuse before you build: check `src/components/` first, then Mantine. Shared so far: `AppLayout`, `RequireAuth`, `AuthCard`, `EmptyState` (every empty list uses it and says what to do next), `TestResultAlert` + `describe*Test`, `AiProviderForm`, `ScmConnectionForm`, `ConnectProjectForm` (used by both their pages and the setup wizard), `DeliveryModeInput` + `DELIVERY_MODE_INFO`, `PromptCodeEditor` (CodeMirror with variable autocomplete and an optional diff), `PromptEditor` / `PromptKindTabs` (used by the Prompts page and the project's Prompts tab).
 
 ## Component shape
 

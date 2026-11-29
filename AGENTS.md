@@ -19,6 +19,7 @@ This file is a **router**: find your task below and read only the linked doc. Do
 | Create a file, route, entity, job, type, `index.ts` | [code.md](docs/conventions/code.md)                             |
 | Add an env var, entity or migration, or a queue job | [server.md](docs/conventions/server.md)                         |
 | Protect a route, check a role, write a server test  | [server.md](docs/conventions/server.md#auth)                    |
+| Change a default prompt, add a prompt variable      | [server.md](docs/conventions/server.md#prompts)                 |
 | Change what a webhook triggers, add a job type      | [server.md](docs/conventions/server.md#webhooks-and-jobs)       |
 | Store a secret, add an AI provider kind             | [server.md](docs/conventions/server.md#secrets-api-keys-tokens) |
 | Add a page, component, form or API hook             | [web.md](docs/conventions/web.md)                               |

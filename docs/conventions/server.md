@@ -63,6 +63,14 @@ pnpm dev                     # tsx watch, loads ../../.env
 - Route tests: `const t = await createTestApp()` (`src/test/app.util.ts`) in `beforeAll` recreates the schema from migrations (so migrations are tested too), creates an admin and gives you `t.inject(...)` with the admin cookie and CSRF header. Pass `cookie: ''` to test as anonymous. Test files run one at a time.
 - Outside calls: mock the model with `MockLanguageModelV4` from `ai/test` (`vi.mock` the service that builds it) and HTTP with `vi.stubGlobal('fetch', …)`. Tests never reach a real provider or GitLab.
 
+## Prompts
+
+- Built-in prompts are `src/prompts/defaults/<kind>.md` (copied to `dist` by the build, kept out of Prettier so their exact text survives). They're system prompts for the agent: tool names in them must match the agent's tools.
+- A prompt is resolved from layers, lowest first: default, global override, project override, repo file (`.ai-review/prompt.md` for review, `.ai-review/<kind>.md` for the rest, only when the project allows it). Each layer either appends or replaces. Logic: `resolvePromptTemplate` (`src/prompts/prompt-layer.util.ts`).
+- Repository content that goes into a prompt (AGENTS.md, convention list, repo prompts, MR template) is read from the **target branch**, never the MR's head, so an MR can't rewrite its own review instructions.
+- Templates use `{{name}}` and `{{#if name}}…{{else}}…{{/if}}` (no nesting), rendered by `renderTemplate` in `@mergewise/shared`. A new variable: add it to `PROMPT_VARIABLES` (shared, drives validation and editor autocomplete) and fill it in `buildPromptVariables` (`src/prompts/prompt.service.ts`). Saving a template with an unknown variable is a 400; `prompt.service.test.ts` checks the defaults.
+- Every save inserts a new `PromptTemplate` version; the newest is current. "Reset to default" is a version with `body: null`.
+
 ## Webhooks and jobs
 
 - GitLab calls `POST /webhooks/gitlab/:projectId` (one URL per project, registered on connect). The route checks `X-Gitlab-Token` against the project's stored hash, then enqueues and answers 202. It never does work inline.
