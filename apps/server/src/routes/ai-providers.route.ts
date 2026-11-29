@@ -32,6 +32,8 @@ const toDto = (provider: AiProvider): AiProviderDto => ({
   baseUrl: provider.baseUrl,
   region: provider.region,
   hasApiKey: provider.apiKey !== null,
+  inputPricePerMillion: provider.inputPricePerMillion,
+  outputPricePerMillion: provider.outputPricePerMillion,
   createdAt: provider.createdAt.toISOString(),
 });
 

@@ -34,6 +34,14 @@ export class AiProvider {
   @Column({ type: 'text', nullable: true, transformer: encryptedColumn })
   apiKey: string | null;
 
+  /** USD per million input tokens, for cost tracking. */
+  @Column({ type: 'double precision', nullable: true })
+  inputPricePerMillion: number | null;
+
+  /** USD per million output tokens, for cost tracking. */
+  @Column({ type: 'double precision', nullable: true })
+  outputPricePerMillion: number | null;
+
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;
 

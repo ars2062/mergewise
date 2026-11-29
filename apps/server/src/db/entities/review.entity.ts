@@ -65,6 +65,10 @@ export class Review {
   @Column({ type: 'int', default: 0 })
   outputTokens: number;
 
+  /** Cost from the provider's prices at the time; `null` when they weren't set. */
+  @Column({ type: 'double precision', nullable: true })
+  costUsd: number | null;
+
   @Column({ type: 'text', nullable: true })
   summary: string | null;
 

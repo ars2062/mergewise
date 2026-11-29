@@ -3,6 +3,7 @@ import type { FastifyBaseLogger } from 'fastify';
 import type { DataSource } from 'typeorm';
 
 import type { AgentStepRecord } from '../agent/agent.service.js';
+import type { AiProvider } from '../db/entities/ai-provider.entity.js';
 import { Project } from '../db/entities/project.entity.js';
 import { Review } from '../db/entities/review.entity.js';
 import { ReviewStep } from '../db/entities/review-step.entity.js';
@@ -97,10 +98,36 @@ export const startJobRun = async (
         })),
       );
     },
-    finish: (changes: Partial<Review>) =>
-      reviews.save({ ...run, ...changes, finishedAt: new Date() }),
+    finish: (changes: Partial<Review>) => {
+      const done = { ...run, ...changes };
+      return reviews.save({
+        ...done,
+        costUsd: costOf(
+          project.aiProvider,
+          done.inputTokens,
+          done.outputTokens,
+        ),
+        finishedAt: new Date(),
+      });
+    },
   };
 };
+
+/**
+ * Cost of a run in USD from the provider's per-million prices.
+ * @returns `null` when either price is unknown.
+ */
+export const costOf = (
+  provider: AiProvider | null,
+  inputTokens: number,
+  outputTokens: number,
+) =>
+  provider?.inputPricePerMillion == null ||
+  provider.outputPricePerMillion == null
+    ? null
+    : (inputTokens * provider.inputPricePerMillion +
+        outputTokens * provider.outputPricePerMillion) /
+      1_000_000;
 
 /** A readable one-line reason; some SDK errors have an empty message. */
 export const describeError = (error: unknown) => {
