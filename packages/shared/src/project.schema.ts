@@ -30,6 +30,17 @@ export const projectConfigSchema = z.object({
    */
   allowRepoPrompts: z.boolean().default(false),
   titleStyle: z.enum(['conventional', 'plain']).default('conventional'),
+  /** Run reviews and store findings without posting anything to GitLab. */
+  dryRun: z.boolean().default(false),
+  /** Agent budget per job: model steps, total tokens and wall time. */
+  maxSteps: z.number().int().min(5).max(200).default(40),
+  maxTotalTokens: z
+    .number()
+    .int()
+    .min(10_000)
+    .max(10_000_000)
+    .default(1_000_000),
+  timeoutMinutes: z.number().int().min(1).max(60).default(10),
 });
 
 export type ProjectConfig = z.infer<typeof projectConfigSchema>;
