@@ -80,6 +80,14 @@ pnpm dev                     # tsx watch, loads ../../.env
 - Delivery goes through `postFindings` / `upsertSummaryNote` (`src/reviews/delivery.service.ts`), for jobs and the inbox alike. Each posted comment is a `ReviewComment`, which thread replies and dedupe rely on.
 - Job tests drive `runReviewJob` with `scriptedModel` (`src/test/scripted-model.util.ts`) and `stubFakeGitlab` (`src/test/fake-gitlab.util.ts`), and assert the exact GitLab writes.
 
+## Threads and autofill
+
+- Only threads the bot started are handled (`isBotThread`: first note by the connection's bot user). `linkBotThreads` maps each to its `ReviewComment`, linking submitted draft notes by their text, so call it before reading or updating thread state.
+- Order in `runThreadReplyJob`: plain dismissal (`isExplicitDismissal`, no model) → reply limit (`needsHuman`) → agent with `conclude_thread`. Every outcome is stored on `ReviewComment.threadOutcome`.
+- Incremental reviews get `resolve_fixed_thread` for the bot's open threads on changed files; ids not in that list are refused.
+- Autofill never overwrites people: markers are replaced in place, `Draft:` stays, generated description text sits in an `<!-- ai-autofill:v1 sha=… hash=… -->` block, and a block whose text no longer matches its hash is left alone (`src/autofill/autofill.util.ts`). The bot's own MR edit is ignored by the webhook, so the autofill job enqueues the review itself (`thenReview`).
+- Every job run is a `Review` row with its `jobType`; start one with `startJobRun` and load the MR with `loadJobContext` (`src/jobs/job-run.util.ts`).
+
 ## Webhooks and jobs
 
 - GitLab calls `POST /webhooks/gitlab/:projectId` (one URL per project, registered on connect). The route checks `X-Gitlab-Token` against the project's stored hash, then enqueues and answers 202. It never does work inline.
