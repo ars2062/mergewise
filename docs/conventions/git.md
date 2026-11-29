@@ -32,3 +32,16 @@ main                 → always releasable
 ## Large mechanical changes
 
 Renames, reformatting, codemods: commit them separately from behaviour changes and add the SHAs to `.git-blame-ignore-revs`.
+
+## CI and releases (GitHub Actions)
+
+| Workflow      | Runs on                                                  | Does                                                                                                                                                                                                                               |
+| ------------- | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ci.yml`      | PRs, pushes to `main`                                    | lint, Prettier check, build, typecheck, tests (Postgres service), docs build; Helm lint; Docker build                                                                                                                              |
+| `release.yml` | pushes to `main`                                         | Changesets: opens or updates the "version packages" PR; once it's merged, publishes `@mergewise/plugin-sdk` to npm, tags the app version, pushes the multi-arch image to GHCR and the Helm chart to `oci://ghcr.io/ars2062/charts` |
+| `docs.yml`    | pushes to `main` touching `docs/` or the default prompts | builds and deploys the docs to GitHub Pages                                                                                                                                                                                        |
+| `links.yml`   | weekly                                                   | checks external links in the README and docs                                                                                                                                                                                       |
+
+- User-facing changes need a changeset (`pnpm changeset`). `server`, `web` and `shared` share one version (the app version: image tag and chart `appVersion`); `plugin-sdk` has its own.
+- Required repository secrets: `NPM_TOKEN` (publishing the SDK). GitHub Pages must use "GitHub Actions" as its source.
+- The Helm chart's templates are Go templates, not YAML Prettier can parse; they're in `.prettierignore`. Check them with `helm lint deploy/helm/mergewise --set existingSecret=x`.

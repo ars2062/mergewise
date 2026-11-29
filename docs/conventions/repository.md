@@ -2,12 +2,14 @@
 
 ## Layout
 
-| Path        | Contents                                                                                |
-| ----------- | --------------------------------------------------------------------------------------- |
-| `apps/`     | Deployable applications.                                                                |
-| `packages/` | Shared libraries. Source-only unless published (only `plugin-sdk` is published to npm). |
-| `docs/`     | `conventions/` (these docs). The VitePress user docs will live next to it.              |
-| `deploy/`   | Helm chart, systemd units (not yet).                                                    |
+| Path          | Contents                                                                                                |
+| ------------- | ------------------------------------------------------------------------------------------------------- |
+| `apps/`       | Deployable applications.                                                                                |
+| `packages/`   | Shared libraries. Source-only unless published (only `plugin-sdk` is published to npm).                 |
+| `docs/`       | The VitePress user docs (`pnpm docs:dev`); `docs/conventions/` (these files) is excluded from the site. |
+| `deploy/`     | `helm/mergewise` (chart, published to `oci://ghcr.io/ars2062/charts`), `systemd/mergewise.service`.     |
+| `.github/`    | CI, release, docs and link-check workflows; issue and PR templates.                                     |
+| `.changeset/` | Pending release notes (`pnpm changeset`).                                                               |
 
 Package name = `@mergewise/<dir-name>`. Commit scope = `<dir-name>`.
 
