@@ -1,0 +1,354 @@
+import type { DeliveryMode } from '@mergewise/shared';
+import type { LanguageModel } from 'ai';
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
+
+import { dataSource } from '../db/data-source.js';
+import { AiProvider } from '../db/entities/ai-provider.entity.js';
+import { Finding } from '../db/entities/finding.entity.js';
+import { Project } from '../db/entities/project.entity.js';
+import { Review } from '../db/entities/review.entity.js';
+import { ReviewComment } from '../db/entities/review-comment.entity.js';
+import { ReviewStep } from '../db/entities/review-step.entity.js';
+import { ScmConnection } from '../db/entities/scm-connection.entity.js';
+import { createTestApp, type TestApp } from '../test/app.util.js';
+import { stubFakeGitlab } from '../test/fake-gitlab.util.js';
+import { scriptedModel } from '../test/scripted-model.util.js';
+import type { ReviewJob } from './job.type.js';
+import { runReviewJob } from './review.job.js';
+
+const model = vi.hoisted(() => ({ current: null as LanguageModel | null }));
+
+vi.mock('../ai/ai-provider.service.js', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  createLanguageModel: () => model.current,
+}));
+
+const BUG = 'bug: a / 0 is Infinity, not an error. check the divisor first.';
+
+/** The model reads the diff, makes one good finding and two the guardrails refuse, then finishes. */
+const standardScript = () =>
+  scriptedModel([
+    [{ tool: 'get_file_diff', input: { path: 'src/a.ts' } }],
+    [
+      {
+        tool: 'add_finding',
+        input: {
+          category: 'correctness',
+          comment: BUG,
+          path: 'src/a.ts',
+          line: 3,
+        },
+      },
+      {
+        tool: 'add_finding',
+        input: {
+          category: 'consistency',
+          comment: 'this looks odd',
+          path: 'src/a.ts',
+          line: 2,
+        },
+      },
+      {
+        tool: 'add_finding',
+        input: {
+          category: 'correctness',
+          comment: 'nit: x',
+          path: 'src/a.ts',
+          line: 40,
+        },
+      },
+    ],
+    [{ tool: 'finish_review', input: { summary: 'Bumps a and adds b.' } }],
+  ]);
+
+describe('review job', () => {
+  let t: TestApp;
+  let project: Project;
+
+  const job: ReviewJob = { projectId: '', mrIid: 12, mode: 'full' };
+  const run = (overrides: Partial<ReviewJob> = {}) =>
+    runReviewJob(
+      { dataSource, queue: t.queue, logger: t.app.log },
+      { ...job, projectId: project.id, ...overrides },
+    );
+  const latestReview = () =>
+    dataSource.getRepository(Review).findOne({
+      where: { projectId: project.id },
+      order: { createdAt: 'DESC' },
+    });
+  const setProject = (changes: Partial<Project>) =>
+    dataSource.getRepository(Project).save({ ...project, ...changes });
+
+  beforeAll(async () => {
+    t = await createTestApp();
+    const connection = await dataSource.getRepository(ScmConnection).save({
+      name: 'GitLab',
+      kind: 'gitlab',
+      baseUrl: 'https://gitlab.example.com',
+      token: 'glpat-x',
+      botUserId: '99',
+      botUsername: 'review-bot',
+    });
+    const provider = await dataSource.getRepository(AiProvider).save({
+      name: 'Mock',
+      kind: 'openai-compatible',
+      model: 'mock-model',
+      baseUrl: 'http://mock/v1',
+      apiKey: null,
+      region: null,
+    });
+    project = await dataSource.getRepository(Project).save({
+      scmConnectionId: connection.id,
+      aiProviderId: provider.id,
+      externalId: '3',
+      pathWithNamespace: 'group/app',
+      webUrl: 'https://gitlab.example.com/group/app',
+      webhookSecretHash: 'x',
+    });
+  });
+
+  beforeEach(async () => {
+    await dataSource.query('TRUNCATE reviews, review_comments CASCADE');
+    t.sentJobs.length = 0;
+    model.current = standardScript();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  afterAll(async () => {
+    await t.app.close();
+    await dataSource.destroy();
+  });
+
+  const useMode = (deliveryMode: DeliveryMode, config = {}) =>
+    setProject({ deliveryMode, config }).then((saved) => {
+      project = saved;
+    });
+
+  it('posts draft notes in draft mode and keeps the guardrails in the trace', async () => {
+    await useMode('draft');
+    const gitlab = stubFakeGitlab();
+    await run();
+
+    const review = await latestReview();
+    expect(review).toMatchObject({
+      status: 'completed',
+      headSha: 'head1',
+      summary: 'Bumps a and adds b.',
+      model: 'mock-model',
+      inputTokens: 300,
+      outputTokens: 60,
+    });
+    expect(
+      gitlab.writes().map((c) => `${c.method} ${c.path.split('/').pop()}`),
+    ).toEqual(['POST draft_notes']);
+    expect(gitlab.writes()[0].body).toMatchObject({
+      note: BUG,
+      position: { new_path: 'src/a.ts', new_line: 3, head_sha: 'head1' },
+    });
+
+    const findings = await dataSource
+      .getRepository(Finding)
+      .findBy({ reviewId: review!.id });
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toMatchObject({ tag: 'bug', state: 'posted' });
+    expect(findings[0].context).toContain('+const b = a / 0;');
+
+    const comment = await dataSource
+      .getRepository(ReviewComment)
+      .findOneByOrFail({
+        findingId: findings[0].id,
+      });
+    expect(comment.draftNoteId).toBe('100');
+
+    const steps = await dataSource.getRepository(ReviewStep).find({
+      where: { reviewId: review!.id },
+      order: { position: 'ASC' },
+    });
+    expect(steps.map((s) => [s.toolName, s.isError])).toEqual([
+      ['get_file_diff', false],
+      ['add_finding', false],
+      ['add_finding', true],
+      ['add_finding', true],
+      ['finish_review', false],
+    ]);
+    expect(JSON.stringify(steps[2].output)).toContain('must start with a tag');
+    expect(JSON.stringify(steps[3].output)).toContain('not in the diff');
+  });
+
+  it('publishes discussions and a summary note, then edits the summary and skips repeats', async () => {
+    await useMode('publish');
+    const first = stubFakeGitlab();
+    await run();
+    expect(
+      first.writes().map((c) => `${c.method} ${c.path.split('/').pop()}`),
+    ).toEqual(['POST discussions', 'POST notes']);
+    expect(first.writes()[1].body?.body).toContain(
+      'mergewise reviewed head1: 1 comment (1 bug)',
+    );
+    vi.unstubAllGlobals();
+
+    model.current = standardScript();
+    const second = stubFakeGitlab();
+    await run({ isForced: true });
+    expect(
+      second
+        .writes()
+        .map((c) => `${c.method} ${c.path.split('/').slice(-2).join('/')}`),
+    ).toEqual(['PUT notes/102']);
+    expect(second.writes()[0].body?.body).toContain('nothing to flag');
+  });
+
+  it('keeps findings for the inbox in approval mode and posts the chosen ones', async () => {
+    await useMode('approval');
+    const gitlab = stubFakeGitlab();
+    await run();
+    expect(gitlab.writes()).toEqual([]);
+
+    const inbox = await t.inject({ url: '/api/inbox' });
+    expect(inbox.json()).toHaveLength(1);
+    const [item] = inbox.json();
+    expect(item).toMatchObject({ mrIid: 12, mrTitle: 'Change constants' });
+    expect(item.findings).toHaveLength(1);
+    const findingId = item.findings[0].id;
+
+    const edited = await t.inject({
+      method: 'PATCH',
+      url: `/api/findings/${findingId}`,
+      payload: { tag: 'suggested', text: 'guard the divisor' },
+    });
+    expect(edited.json()).toMatchObject({ tag: 'suggested', state: 'pending' });
+
+    const posted = await t.inject({
+      method: 'POST',
+      url: `/api/reviews/${item.id}/post`,
+      payload: { findingIds: [findingId], as: 'draft' },
+    });
+    expect(posted.json()).toEqual({ posted: 1, failed: [] });
+    expect(gitlab.writes().at(-1)?.body).toMatchObject({
+      note: 'suggested: guard the divisor',
+    });
+    expect((await t.inject({ url: '/api/inbox' })).json()).toEqual([]);
+  });
+
+  it('does not suggest a finding again after it was dismissed in the inbox', async () => {
+    await useMode('approval');
+    stubFakeGitlab();
+    await run();
+    const [item] = (await t.inject({ url: '/api/inbox' })).json();
+    await t.inject({
+      method: 'PATCH',
+      url: `/api/findings/${item.findings[0].id}`,
+      payload: { state: 'rejected' },
+    });
+
+    model.current = standardScript();
+    await run({ isForced: true });
+    expect((await t.inject({ url: '/api/inbox' })).json()).toEqual([]);
+  });
+
+  it('refuses to post inbox findings after the head moved', async () => {
+    await useMode('approval');
+    stubFakeGitlab({ heads: ['head1', 'head1', 'head2'] });
+    await run();
+    const [item] = (await t.inject({ url: '/api/inbox' })).json();
+    const response = await t.inject({
+      method: 'POST',
+      url: `/api/reviews/${item.id}/post`,
+      payload: { findingIds: [item.findings[0].id], as: 'publish' },
+    });
+    expect(response.statusCode).toBe(409);
+  });
+
+  it('marks the review superseded and requeues when the head moves mid-review', async () => {
+    await useMode('draft');
+    const gitlab = stubFakeGitlab({ heads: ['head1', 'head2'] });
+    await run();
+    expect(await latestReview()).toMatchObject({
+      status: 'superseded',
+      error: expect.stringContaining('head2'),
+    });
+    expect(gitlab.writes()).toEqual([]);
+    expect(t.sentJobs).toEqual([
+      expect.objectContaining({
+        name: 'review',
+        data: { projectId: project.id, mrIid: 12, mode: 'incremental' },
+      }),
+    ]);
+  });
+
+  it('posts nothing in dry run', async () => {
+    await useMode('publish', { dryRun: true });
+    const gitlab = stubFakeGitlab();
+    await run();
+    expect(await latestReview()).toMatchObject({
+      status: 'completed',
+      isDryRun: true,
+    });
+    expect(gitlab.writes()).toEqual([]);
+  });
+
+  it('skips drafts unless forced, and an already reviewed head', async () => {
+    await useMode('draft');
+    stubFakeGitlab({ isDraft: true });
+    await run();
+    expect(await latestReview()).toBeNull();
+
+    await run({ isForced: true });
+    expect(await latestReview()).toMatchObject({ status: 'completed' });
+
+    vi.unstubAllGlobals();
+    stubFakeGitlab();
+    model.current = standardScript();
+    const before = await dataSource.getRepository(Review).count();
+    await run();
+    expect(await dataSource.getRepository(Review).count()).toBe(before);
+  });
+
+  it('reviews only new files in incremental mode', async () => {
+    await useMode('draft');
+    stubFakeGitlab({ heads: ['head1'] });
+    await run();
+    vi.unstubAllGlobals();
+
+    model.current = scriptedModel([
+      [{ tool: 'finish_review', input: { summary: 'Nothing new.' } }],
+    ]);
+    const gitlab = stubFakeGitlab({ heads: ['head2'] });
+    await run({ mode: 'incremental' });
+    expect(await latestReview()).toMatchObject({
+      mode: 'incremental',
+      sinceSha: 'head1',
+      headSha: 'head2',
+      status: 'completed',
+    });
+    expect(
+      gitlab.calls.some(
+        (c) =>
+          c.path.endsWith('/repository/compare') &&
+          c.query.get('from') === 'head1',
+      ),
+    ).toBe(true);
+  });
+
+  it('fails clearly without an AI provider', async () => {
+    await setProject({ aiProviderId: null, deliveryMode: 'draft', config: {} });
+    stubFakeGitlab();
+    await run();
+    expect(await latestReview()).toMatchObject({
+      status: 'failed',
+      error: 'The project has no AI provider.',
+    });
+  });
+});

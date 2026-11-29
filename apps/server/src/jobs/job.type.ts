@@ -17,6 +17,8 @@ type MrJob = {
 export type ReviewJob = MrJob & {
   /** `incremental` looks at new commits and re-checks the bot's open threads. */
   mode: 'full' | 'incremental';
+  /** Set by an explicit `/ai-review` command: reviews drafts, skip-labelled MRs and an already reviewed head. */
+  isForced?: boolean;
 };
 
 export type MrAutofillJob = MrJob & {

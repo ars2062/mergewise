@@ -295,6 +295,14 @@ export class GitlabScm implements ScmProvider {
     }));
   }
 
+  async compareFiles(projectId: string, from: string, to: string) {
+    const result = await this.request<{ diffs: { new_path: string }[] }>(
+      `${this.project(projectId)}/repository/compare`,
+      { query: { from, to, straight: true } },
+    );
+    return result.diffs.map((diff) => diff.new_path);
+  }
+
   async updateMergeRequest(
     mr: MrRef,
     changes: { title?: string; description?: string },

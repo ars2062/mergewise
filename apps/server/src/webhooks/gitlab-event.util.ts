@@ -129,7 +129,9 @@ const decideNote = (
     switch (command.toLowerCase()) {
       case '':
       case 'review':
-        return [{ name: 'review', data: { ...mr, mode: 'full' } }];
+        return [
+          { name: 'review', data: { ...mr, mode: 'full', isForced: true } },
+        ];
       case 'describe':
         return [
           { name: 'mrAutofill', data: { ...mr, fields: ['description'] } },

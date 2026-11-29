@@ -56,5 +56,5 @@ export const createTestApp = async () => {
     });
   };
 
-  return { app, inject, adminCookie, sentJobs: sent };
+  return { app, inject, adminCookie, queue, sentJobs: sent };
 };

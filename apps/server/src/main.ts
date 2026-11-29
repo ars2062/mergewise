@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { buildApp } from './app.js';
 import { dataSource } from './db/data-source.js';
 import { env } from './env.js';
+import { failInterruptedReviews, registerWorkers } from './jobs/index.js';
 import { boss, ensureQueues } from './queue/boss.js';
 
 const webDir = join(import.meta.dirname, '..', 'public');
@@ -21,6 +22,8 @@ boss.on('error', (error) => app.log.error(error, 'queue error'));
 await dataSource.initialize();
 await boss.start();
 await ensureQueues(boss);
+await failInterruptedReviews(dataSource);
+await registerWorkers(boss, { dataSource, queue: boss, logger: app.log });
 await app.listen({ host: env.HOST, port: env.PORT });
 
 const shutdown = async (signal: string) => {

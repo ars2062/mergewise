@@ -144,11 +144,17 @@ describe('decideGitlabJobs: comment events', () => {
   const decideNote = (event: unknown) => decide(event, 'Note Hook');
 
   it('runs commands', () => {
+    const forced = [
+      {
+        name: 'review',
+        data: { projectId: 'p1', mrIid: 12, mode: 'full', isForced: true },
+      },
+    ];
     expect(decideNote(noteEvent({ note: '/ai-review', type: null }))).toEqual(
-      review('full'),
+      forced,
     );
     expect(decideNote(noteEvent({ note: '/ai-review review' }))).toEqual(
-      review('full'),
+      forced,
     );
     expect(decideNote(noteEvent({ note: '/ai-review Describe' }))).toEqual([
       {
