@@ -36,6 +36,14 @@ export const appRouter = createBrowserRouter([
                 ...page(() => import('../pages/scm-connections.page')),
               },
               {
+                path: 'settings/plugins',
+                ...page(() => import('../pages/plugins.page')),
+              },
+              {
+                path: 'settings/audit-log',
+                ...page(() => import('../pages/audit-log.page')),
+              },
+              {
                 path: 'settings/users',
                 ...page(() => import('../pages/users.page')),
               },

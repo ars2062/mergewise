@@ -6,6 +6,7 @@ import { Link, useParams } from 'react-router';
 import { useCurrentUser, useProjectQuery } from '../api';
 import {
   GeneralSettings,
+  ProjectSkills,
   ReviewSettings,
   TriggerSettings,
 } from '../components/pages/project';
@@ -36,6 +37,7 @@ export default function ProjectPage() {
           <Tabs.Tab value="triggers">Triggers</Tabs.Tab>
           <Tabs.Tab value="review">Review</Tabs.Tab>
           <Tabs.Tab value="prompts">Prompts</Tabs.Tab>
+          <Tabs.Tab value="skills">Skills</Tabs.Tab>
         </Tabs.List>
         <Tabs.Panel value="general">
           <GeneralSettings project={project.data} canEdit={canEdit} />
@@ -45,6 +47,9 @@ export default function ProjectPage() {
         </Tabs.Panel>
         <Tabs.Panel value="review">
           <ReviewSettings project={project.data} canEdit={canEdit} />
+        </Tabs.Panel>
+        <Tabs.Panel value="skills">
+          <ProjectSkills projectId={project.data.id} canEdit={canEdit} />
         </Tabs.Panel>
         <Tabs.Panel value="prompts">
           <PromptKindTabs

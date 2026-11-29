@@ -15,9 +15,11 @@ import {
   IconBrandGitlab,
   IconFolders,
   IconGauge,
+  IconHistory,
   IconInbox,
   IconLogout,
   IconMessageCode,
+  IconPuzzle,
   IconSparkles,
   IconUsers,
   type TablerIcon,
@@ -44,7 +46,9 @@ const MAIN_ITEMS: NavItem[] = [
 const SETTINGS_ITEMS: NavItem[] = [
   { label: 'AI providers', to: '/settings/ai-providers', icon: IconSparkles },
   { label: 'GitLab', to: '/settings/connections', icon: IconBrandGitlab },
+  { label: 'Plugins', to: '/settings/plugins', icon: IconPuzzle },
   { label: 'Users', to: '/settings/users', icon: IconUsers },
+  { label: 'Audit log', to: '/settings/audit-log', icon: IconHistory },
 ];
 
 /**
