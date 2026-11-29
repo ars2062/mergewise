@@ -1,5 +1,6 @@
 export * from './ai-provider.schema.js';
 export * from './form.schema.js';
+export * from './plugin.schema.js';
 export * from './project.schema.js';
 export * from './prompt.schema.js';
 export * from './prompt-template.util.js';
