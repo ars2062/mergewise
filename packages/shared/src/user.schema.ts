@@ -40,6 +40,8 @@ export type UserDto = {
   email: string;
   name: string;
   role: z.infer<typeof roleSchema>;
+  /** Whether the user can sign in with a password (SSO-only users can't). */
+  hasPassword: boolean;
   createdAt: string;
 };
 
