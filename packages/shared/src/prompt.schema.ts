@@ -5,6 +5,7 @@ export const PROMPT_KINDS = [
   'thread-reply',
   'mr-title',
   'mr-description',
+  'ask',
 ] as const;
 
 export const promptKindSchema = z.enum(PROMPT_KINDS);

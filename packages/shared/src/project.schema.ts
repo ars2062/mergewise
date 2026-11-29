@@ -30,6 +30,13 @@ export const projectConfigSchema = z.object({
    */
   allowRepoPrompts: z.boolean().default(false),
   titleStyle: z.enum(['conventional', 'plain']).default('conventional'),
+  /** Most bot replies in one thread; after that the thread waits for a person. */
+  maxBotReplies: z.number().int().min(0).max(20).default(3),
+  /** A short reply containing one of these resolves the bot's thread without asking the model. */
+  dismissKeywords: z
+    .array(markerSchema)
+    .max(20)
+    .default(['ignore', 'wontfix', "won't fix", 'intentional', 'by design']),
   /** Run reviews and store findings without posting anything to GitLab. */
   dryRun: z.boolean().default(false),
   /** Agent budget per job: model steps, total tokens and wall time. */
