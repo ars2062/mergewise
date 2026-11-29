@@ -2,12 +2,12 @@
 
 ## Layout
 
-| Path        | Contents                                                                                     |
-| ----------- | -------------------------------------------------------------------------------------------- |
-| `apps/`     | Deployable applications.                                                                     |
-| `packages/` | Shared libraries. Source-only unless published (only `plugin-sdk` will be published to npm). |
-| `docs/`     | `conventions/` (these docs). The VitePress user docs will live next to it.                   |
-| `deploy/`   | Helm chart, systemd units (not yet).                                                         |
+| Path        | Contents                                                                                |
+| ----------- | --------------------------------------------------------------------------------------- |
+| `apps/`     | Deployable applications.                                                                |
+| `packages/` | Shared libraries. Source-only unless published (only `plugin-sdk` is published to npm). |
+| `docs/`     | `conventions/` (these docs). The VitePress user docs will live next to it.              |
+| `deploy/`   | Helm chart, systemd units (not yet).                                                    |
 
 Package name = `@mergewise/<dir-name>`. Commit scope = `<dir-name>`.
 
@@ -28,4 +28,6 @@ The root `Dockerfile` builds the single production image; `docker-compose.yml` r
 
 Packages export a `@mergewise/source` condition (TS, used by `tsx`, Vite, Vitest and typecheck) and `default` (built `dist`, used by the production server). Run `pnpm build` once after cloning so `dist` exists for the server build.
 
-Dependency direction: `server → shared`, `web → shared`. `shared` depends only on `zod`. Planned: `plugin-sdk` (public plugin API, published to npm).
+| `plugin-sdk` | The public API for code plugins; published to npm. | `definePlugin`, `ReviewPlugin`, `PluginContext`, `PluginReviewResult` |
+
+Dependency direction: `server → shared, plugin-sdk`, `web → shared`. `shared` depends only on `zod`.

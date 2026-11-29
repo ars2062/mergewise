@@ -88,6 +88,15 @@ pnpm dev                     # tsx watch, loads ../../.env
 - Autofill never overwrites people: markers are replaced in place, `Draft:` stays, generated description text sits in an `<!-- ai-autofill:v1 sha=… hash=… -->` block, and a block whose text no longer matches its hash is left alone (`src/autofill/autofill.util.ts`). The bot's own MR edit is ignored by the webhook, so the autofill job enqueues the review itself (`thenReview`).
 - Every job run is a `Review` row with its `jobType`; start one with `startJobRun` and load the MR with `loadJobContext` (`src/jobs/job-run.util.ts`).
 
+## Plugins
+
+- **Skill packs** are fetched with `fetchGitRef` (git as an argument array, no shell; URLs and refs that start with `-` are refused by the shared schemas), pinned to the commit, and their `skills/<name>/SKILL.md` files plus companion `.md` files are stored in the database. Nothing is read from disk at review time.
+- Skill text gets Claude Code tool names mapped to ours (`mapToolNames`). A skill's effective mode for a project is its `SkillSetting` override, else its global mode; `always` skills go into `{{skills.always}}`, `on_demand` ones into `{{skills.catalog}}` and `load_skill`.
+- **Code plugins** only exist when `ALLOW_CODE_PLUGINS=true`. They're installed with `npm install --ignore-scripts` into their own folder under `PLUGINS_DIR`, recorded with exact version and integrity, start disabled, and are (re)imported by `reloadCodePlugins` at startup and after each install or removal.
+- Jobs reach code plugins only through `activeCodePlugins` (`src/plugins/plugin-registry.service.ts`): it parses settings with the plugin's own schema, prefixes tool names with the plugin name, and catches hook errors so a broken plugin never fails a review.
+- Every plugin change is written with `recordAudit` (`src/audit/audit.service.ts`). Add an entry for any new admin action on plugins.
+- The public plugin API is `@mergewise/plugin-sdk` (`packages/plugin-sdk`). Changing its types is a breaking change for plugin authors: mark the commit with `!`.
+
 ## Webhooks and jobs
 
 - GitLab calls `POST /webhooks/gitlab/:projectId` (one URL per project, registered on connect). The route checks `X-Gitlab-Token` against the project's stored hash, then enqueues and answers 202. It never does work inline.
