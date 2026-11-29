@@ -6,6 +6,7 @@ import { Prompts1795947880826 } from './1795947880826-Prompts.js';
 import { Costs1795959358854 } from './1795959358854-Costs.js';
 import { JobTypes1795949445337 } from './1795949445337-JobTypes.js';
 import { Reviews1795948610734 } from './1795948610734-Reviews.js';
+import { Sso1795960029309 } from './1795960029309-Sso.js';
 
 export const migrations = [
   Auth1795942119851,
@@ -16,4 +17,5 @@ export const migrations = [
   JobTypes1795949445337,
   Plugins1795950727138,
   Costs1795959358854,
+  Sso1795960029309,
 ];

@@ -7,5 +7,6 @@ export const toUserDto = (user: User): UserDto => ({
   email: user.email,
   name: user.name,
   role: user.role,
+  hasPassword: user.passwordHash !== null,
   createdAt: user.createdAt.toISOString(),
 });

@@ -18,8 +18,9 @@ export class User {
   @Column({ type: 'text' })
   name: string;
 
-  @Column({ type: 'text' })
-  passwordHash: string;
+  /** `null` for users who only sign in through a sign-on provider. */
+  @Column({ type: 'text', nullable: true })
+  passwordHash: string | null;
 
   @Column({ type: 'text', default: 'viewer' })
   role: Role;

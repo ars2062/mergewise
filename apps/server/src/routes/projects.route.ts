@@ -14,7 +14,7 @@ import { isUniqueViolation } from '../db/db.util.js';
 import { AiProvider } from '../db/entities/ai-provider.entity.js';
 import { Project } from '../db/entities/project.entity.js';
 import { ScmConnection } from '../db/entities/scm-connection.entity.js';
-import { env } from '../env.js';
+import { publicUrl } from '../http/public-url.util.js';
 import { createScmProvider, ScmError } from '../scm/index.js';
 import { createWebhookSecret } from '../webhooks/webhook-secret.util.js';
 
@@ -28,13 +28,6 @@ const searchQuerySchema = z.object({
 });
 
 const NOT_FOUND = { message: 'Project not found' };
-
-/** Base URL GitLab calls back on: `PUBLIC_URL`, or the origin this request came in on. */
-const publicUrl = (request: FastifyRequest) =>
-  (env.PUBLIC_URL ?? `${request.protocol}://${request.host}`).replace(
-    /\/+$/,
-    '',
-  );
 
 const webhookUrl = (request: FastifyRequest, projectId: string) =>
   `${publicUrl(request)}/webhooks/gitlab/${projectId}`;
