@@ -76,3 +76,34 @@ describe('token prices', () => {
     ).toBe(false);
   });
 });
+
+describe('subscription providers', () => {
+  it.each(['openai-subscription', 'anthropic-subscription'])(
+    'allows %s without an API key',
+    (kind) => {
+      expect(
+        createAiProviderBodySchema.safeParse({
+          name: 'Subscription',
+          model: 'model',
+          kind,
+        }).success,
+      ).toBe(true);
+    },
+  );
+  it.each([
+    { baseUrl: 'https://proxy.example' },
+    { apiKey: 'key' },
+    { region: 'us-east-1' },
+    { inputPricePerMillion: 0 },
+    { outputPricePerMillion: 1 },
+  ])('rejects API-only settings: %j', (setting) => {
+    expect(
+      createAiProviderBodySchema.safeParse({
+        name: 'Subscription',
+        model: 'model',
+        kind: 'openai-subscription',
+        ...setting,
+      }).success,
+    ).toBe(false);
+  });
+});
