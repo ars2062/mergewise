@@ -9,7 +9,7 @@ import {
 } from '@mantine/core';
 import { modals } from '@mantine/modals';
 import { notifications } from '@mantine/notifications';
-import type { AiProviderDto } from '@mergewise/shared';
+import { type AiProviderDto, isSubscriptionProvider } from '@mergewise/shared';
 import { IconDots, IconPencil, IconTrash } from '@tabler/icons-react';
 
 import {
@@ -59,7 +59,7 @@ export const AiProvidersTable = (props: AiProvidersTableProps) => {
             <Table.Th>Name</Table.Th>
             <Table.Th>Provider</Table.Th>
             <Table.Th>Model</Table.Th>
-            <Table.Th>Key</Table.Th>
+            <Table.Th>Connection</Table.Th>
             <Table.Th w={140} />
           </Table.Tr>
         </Table.Thead>
@@ -76,9 +76,21 @@ export const AiProvidersTable = (props: AiProvidersTableProps) => {
               <Table.Td>
                 <Badge
                   variant="light"
-                  color={provider.hasApiKey ? 'green' : 'gray'}
+                  color={
+                    (
+                      isSubscriptionProvider(provider.kind)
+                        ? provider.connectionStatus === 'connected'
+                        : provider.hasApiKey
+                    )
+                      ? 'green'
+                      : 'gray'
+                  }
                 >
-                  {provider.hasApiKey ? 'Stored' : 'None'}
+                  {isSubscriptionProvider(provider.kind)
+                    ? provider.connectionStatus
+                    : provider.hasApiKey
+                      ? 'Stored'
+                      : 'None'}
                 </Badge>
               </Table.Td>
               <Table.Td>

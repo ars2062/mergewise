@@ -1,7 +1,9 @@
 import type {
   AiProviderDto,
   AiProviderTestResultDto,
+  CompleteSubscriptionLoginBody,
   CreateAiProviderBody,
+  SubscriptionLoginDto,
   UpdateAiProviderBody,
 } from '@mergewise/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -48,4 +50,57 @@ export const useTestAiProviderMutation = () =>
       api<AiProviderTestResultDto>(`/ai-providers/${id}/test`, {
         method: 'POST',
       }),
+  });
+
+const subscriptionLoginKey = (id: string) => [...AI_PROVIDERS_KEY, id, 'login'];
+
+export const useSubscriptionLoginQuery = (id: string) =>
+  useQuery({
+    queryKey: subscriptionLoginKey(id),
+    queryFn: () =>
+      api<SubscriptionLoginDto | null>(
+        `/ai-providers/${id}/subscription/login`,
+      ),
+  });
+
+export const useStartSubscriptionLoginMutation = (id: string) => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () =>
+      api<SubscriptionLoginDto>(`/ai-providers/${id}/subscription/login`, {
+        method: 'POST',
+      }),
+    onSuccess: (login) => client.setQueryData(subscriptionLoginKey(id), login),
+  });
+};
+
+export const useCompleteSubscriptionLoginMutation = (id: string) =>
+  useMutation({
+    mutationFn: (body: CompleteSubscriptionLoginBody) =>
+      api<AiProviderDto>(`/ai-providers/${id}/subscription/complete`, {
+        method: 'POST',
+        body,
+      }),
+    onSuccess: useInvalidateAiProviders(),
+  });
+
+export const useCancelSubscriptionLoginMutation = (id: string) => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (attemptId: string) =>
+      api<void>(`/ai-providers/${id}/subscription/cancel`, {
+        method: 'POST',
+        body: { attemptId },
+      }),
+    onSuccess: () => client.setQueryData(subscriptionLoginKey(id), null),
+  });
+};
+
+export const useDisconnectSubscriptionMutation = (id: string) =>
+  useMutation({
+    mutationFn: () =>
+      api<void>(`/ai-providers/${id}/subscription/disconnect`, {
+        method: 'POST',
+      }),
+    onSuccess: useInvalidateAiProviders(),
   });
