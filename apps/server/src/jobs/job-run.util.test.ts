@@ -4,6 +4,19 @@ import type { AiProvider } from '../db/entities/ai-provider.entity.js';
 import { costOf } from './job-run.util.js';
 
 describe('costOf', () => {
+  it('does not estimate API billing for a subscription', () => {
+    expect(
+      costOf(
+        {
+          kind: 'openai-subscription',
+          inputPricePerMillion: 3,
+          outputPricePerMillion: 15,
+        } as AiProvider,
+        1000,
+        1000,
+      ),
+    ).toBeNull();
+  });
   const provider = (input: number | null, output: number | null) =>
     ({
       inputPricePerMillion: input,

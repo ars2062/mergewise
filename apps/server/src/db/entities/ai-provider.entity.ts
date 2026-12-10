@@ -34,6 +34,18 @@ export class AiProvider {
   @Column({ type: 'text', nullable: true, transformer: encryptedColumn })
   apiKey: string | null;
 
+  @Column({ type: 'text', nullable: true, transformer: encryptedColumn })
+  subscriptionCredentials: string | null;
+
+  @Column({ type: 'text', nullable: true, transformer: encryptedColumn })
+  subscriptionPending: string | null;
+
+  @Column({ type: 'text', default: 'disconnected' })
+  connectionStatus: 'disconnected' | 'connected' | 'reconnect-required';
+
+  @Column({ type: 'text', nullable: true })
+  accountLabel: string | null;
+
   /** USD per million input tokens, for cost tracking. */
   @Column({ type: 'double precision', nullable: true })
   inputPricePerMillion: number | null;

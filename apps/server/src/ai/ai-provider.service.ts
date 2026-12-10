@@ -8,7 +8,9 @@ import type { AiProviderTestResultDto } from '@mergewise/shared';
 import { generateText, type LanguageModel, tool } from 'ai';
 import { z } from 'zod';
 
+import { dataSource } from '../db/data-source.js';
 import type { AiProvider } from '../db/entities/ai-provider.entity.js';
+import { createSubscriptionModel } from './subscription-model.service.js';
 
 const TEST_TIMEOUT_MS = 30_000;
 
@@ -20,6 +22,9 @@ export const createLanguageModel = (provider: AiProvider): LanguageModel => {
   const apiKey = provider.apiKey ?? undefined;
   const baseURL = provider.baseUrl ?? undefined;
   switch (provider.kind) {
+    case 'openai-subscription':
+    case 'anthropic-subscription':
+      return createSubscriptionModel(provider, dataSource);
     case 'openai-compatible':
       if (!baseURL) throw new Error('Base URL is required');
       return createOpenAICompatible({
