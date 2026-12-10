@@ -22,6 +22,7 @@ This file is a **router**: find your task below and read only the linked doc. Do
 | Install or load plugins, skill modes, the plugin SDK | [server.md](docs/conventions/server.md#plugins)                                                                   |
 | Change thread replies, dismissal or autofill         | [server.md](docs/conventions/server.md#threads-and-autofill)                                                      |
 | Add an agent tool, change a guardrail or delivery    | [server.md](docs/conventions/server.md#agent-and-reviews)                                                         |
+| Change project memory, proposals or retrieval        | [server.md](docs/conventions/server.md#project-memory)                                                            |
 | Change a default prompt, add a prompt variable       | [server.md](docs/conventions/server.md#prompts)                                                                   |
 | Change what a webhook triggers, add a job type       | [server.md](docs/conventions/server.md#webhooks-and-jobs)                                                         |
 | Store a secret, add an AI provider kind              | [server.md](docs/conventions/server.md#secrets-api-keys-tokens)                                                   |

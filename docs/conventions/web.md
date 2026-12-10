@@ -100,3 +100,7 @@ Wrap routes in `<RequireAuth />` (signed in) or `<RequireAuth role="admin" />` i
   - `reliability.test.ts`: failed mutation recovery, delayed loading and phone navigation in dark mode.
 - Browser/API traffic is real; GitLab is a local HTTP fake, the queue is in memory, and review data is seeded directly in Postgres. The browser test server redirects fixed subscription token endpoints to a local OAuth fake; subscription scenarios use distinct forwarded IPs to isolate login rate limits. Only the mutation-failure and delayed-loading scenarios intercept browser requests. No external AI or SCM credentials are needed. Real subscription login, refresh and background review still need live-account verification before release.
 - CI installs Chromium and runs `pnpm test:browser`. Failed runs upload the HTML report, screenshots and traces. Local reports are under `apps/server/playwright-report` and `apps/server/test-results` (ignored by git).
+
+## Project memory
+
+The project's Memory tab uses shared memory schemas and the reusable `MemoryEditor`. Viewers read; maintainers mutate. Send the entry revision with edits and lifecycle actions so concurrent changes return a conflict. The inbox's optional dismissed-findings view offers **Save as memory** with an empty lesson form; do not copy a rejected finding into trusted knowledge automatically.

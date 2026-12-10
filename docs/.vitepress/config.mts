@@ -63,6 +63,7 @@ export default defineConfig({
         items: [
           { text: 'Environment variables', link: '/configuration/environment' },
           { text: 'Project settings', link: '/configuration/project-settings' },
+          { text: 'Project memory', link: '/configuration/project-memory' },
           { text: 'Prompts and variables', link: '/configuration/prompts' },
           { text: 'Default prompts', link: '/configuration/default-prompts' },
         ],
