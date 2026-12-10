@@ -10,6 +10,8 @@ const markerSchema = z.string().trim().min(1).max(100);
 
 /** Per-project trigger settings. Every field has a default, so `{}` is a valid config. */
 export const projectConfigSchema = z.object({
+  /** Enable approved project memory retrieval and agent proposals. */
+  memoryEnabled: z.boolean().default(false),
   /** MRs with this label are never reviewed. */
   skipLabel: markerSchema.default('skip-ai-review'),
   /** Title marker that asks for a generated title. */
