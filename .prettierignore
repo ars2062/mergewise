@@ -3,3 +3,5 @@ dist
 coverage
 apps/server/src/prompts/defaults
 deploy/helm/mergewise/templates
+**/playwright-report
+**/test-results

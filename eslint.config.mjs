@@ -11,6 +11,8 @@ export default tseslint.config(
     ignores: [
       '**/dist',
       '**/coverage',
+      '**/playwright-report',
+      '**/test-results',
       '**/src/db/migrations',
       'docs/.vitepress/cache',
       'docs/.vitepress/dist',
@@ -38,6 +40,10 @@ export default tseslint.config(
       'simple-import-sort/imports': 'error',
       'simple-import-sort/exports': 'error',
     },
+  },
+  {
+    files: ['apps/server/e2e/**/*.ts'],
+    languageOptions: { globals: globals.browser },
   },
   {
     files: ['apps/web/**/*.{ts,tsx}'],

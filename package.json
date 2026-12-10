@@ -20,7 +20,8 @@
     "docs:build": "vitepress build docs",
     "docs:preview": "vitepress preview docs",
     "changeset": "changeset",
-    "release": "pnpm --filter @mergewise/plugin-sdk build && changeset publish"
+    "release": "pnpm --filter @mergewise/plugin-sdk build && changeset publish",
+    "test:browser": "pnpm --filter @mergewise/server test:browser"
   },
   "lint-staged": {
     "*.{js,mjs,cjs,ts,mts,cts,tsx}": [
