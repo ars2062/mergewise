@@ -46,7 +46,10 @@ export const inboxRoute = async (
   app.get(
     '/api/inbox',
     { preHandler: requireRole('viewer') },
-    async (): Promise<InboxReviewDto[]> => {
+    async (request): Promise<InboxReviewDto[]> => {
+      const { includeRejected } = z
+        .object({ includeRejected: z.enum(['true', 'false']).default('false') })
+        .parse(request.query);
       const completed = await reviews.find({
         where: {
           jobType: 'review',
@@ -66,7 +69,13 @@ export const inboxRoute = async (
       const ids = [...latest.values()].map((review) => review.id);
       const pending = ids.length
         ? await findings.find({
-            where: { reviewId: In(ids), state: 'pending' },
+            where: {
+              reviewId: In(ids),
+              state:
+                includeRejected === 'true'
+                  ? In(['pending', 'rejected'])
+                  : 'pending',
+            },
             order: { createdAt: 'ASC' },
           })
         : [];

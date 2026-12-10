@@ -1,4 +1,4 @@
-import type { DataSource } from 'typeorm';
+import type { DataSource, EntityManager } from 'typeorm';
 
 import { AuditLog } from '../db/entities/audit-log.entity.js';
 
@@ -6,7 +6,7 @@ import { AuditLog } from '../db/entities/audit-log.entity.js';
  * Records a sensitive change in the audit log.
  */
 export const recordAudit = (
-  dataSource: DataSource,
+  dataSource: DataSource | EntityManager,
   entry: {
     actorId: string | null;
     action: string;

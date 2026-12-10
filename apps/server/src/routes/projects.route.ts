@@ -9,7 +9,8 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { DataSource } from 'typeorm';
 import { z } from 'zod';
 
-import { requireRole } from '../auth/index.js';
+import { recordAudit } from '../audit/audit.service.js';
+import { currentUser, requireRole } from '../auth/index.js';
 import { isUniqueViolation } from '../db/db.util.js';
 import { AiProvider } from '../db/entities/ai-provider.entity.js';
 import { Project } from '../db/entities/project.entity.js';
@@ -192,8 +193,24 @@ export const projectsRoute = async (
       }
       if (body.deliveryMode) project.deliveryMode = body.deliveryMode;
       if (body.isEnabled !== undefined) project.isEnabled = body.isEnabled;
+      const oldMemoryEnabled = projectConfigSchema.parse(
+        project.config,
+      ).memoryEnabled;
       if (body.config) project.config = { ...project.config, ...body.config };
-      await projects.save(project);
+      await dataSource.transaction(async (manager) => {
+        await manager.getRepository(Project).save(project);
+        if (
+          body.config?.memoryEnabled !== undefined &&
+          body.config.memoryEnabled !== oldMemoryEnabled
+        ) {
+          await recordAudit(manager, {
+            actorId: currentUser(request).id,
+            action: 'memory.configure',
+            target: id,
+            details: { memoryEnabled: body.config.memoryEnabled },
+          });
+        }
+      });
       return toDto(request, (await findProject(id))!);
     },
   );

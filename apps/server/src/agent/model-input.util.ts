@@ -101,3 +101,17 @@ export const diffContext = (
     })
     .join('\n');
 };
+
+/** Redacts individual strings before memory tool arguments and results are stored in traces. */
+export const redactMemoryTrace = (value: unknown): unknown => {
+  if (typeof value === 'string') return redactSecrets(value);
+  if (Array.isArray(value)) return value.map(redactMemoryTrace);
+  if (value !== null && typeof value === 'object')
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [
+        key,
+        redactMemoryTrace(item),
+      ]),
+    );
+  return value;
+};

@@ -4,9 +4,10 @@ import {
   projectConfigSchema,
 } from '@mergewise/shared';
 import type { FastifyBaseLogger } from 'fastify';
-import type { DataSource } from 'typeorm';
+import type { DataSource, EntityManager } from 'typeorm';
 
 import type { AgentStepRecord } from '../agent/agent.service.js';
+import { redactMemoryTrace } from '../agent/model-input.util.js';
 import type { AiProvider } from '../db/entities/ai-provider.entity.js';
 import { Project } from '../db/entities/project.entity.js';
 import { Review } from '../db/entities/review.entity.js';
@@ -97,14 +98,25 @@ export const startJobRun = async (
       await steps.save(
         records.map((record) => ({
           ...record,
+          ...(['search_memory', 'read_memory', 'propose_memory'].includes(
+            record.toolName ?? '',
+          )
+            ? {
+                input: redactMemoryTrace(record.input),
+                output: redactMemoryTrace(record.output),
+              }
+            : {}),
           reviewId: run.id,
           position: position++,
         })),
       );
     },
-    finish: (changes: Partial<Review>) => {
+    finish: (
+      changes: Partial<Review>,
+      beforeFinish?: (manager: EntityManager) => Promise<void>,
+    ) => {
       const done = { ...run, ...changes };
-      return reviews.save({
+      const values = {
         ...done,
         costUsd: costOf(
           project.aiProvider,
@@ -112,6 +124,11 @@ export const startJobRun = async (
           done.outputTokens,
         ),
         finishedAt: new Date(),
+      };
+      if (!beforeFinish) return reviews.save(values);
+      return dataSource.transaction(async (manager) => {
+        await beforeFinish(manager);
+        return manager.getRepository(Review).save(values);
       });
     },
   };
