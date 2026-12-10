@@ -52,6 +52,15 @@ export const projectConfigSchema = z.object({
 
 export type ProjectConfig = z.infer<typeof projectConfigSchema>;
 
+const projectConfigPatchSchema = z.object(
+  Object.fromEntries(
+    Object.entries(projectConfigSchema.shape).map(([name, schema]) => [
+      name,
+      schema.removeDefault().optional(),
+    ]),
+  ),
+) as z.ZodType<Partial<ProjectConfig>, Partial<ProjectConfig>>;
+
 export const connectProjectBodySchema = z.object({
   scmConnectionId: z.uuid(),
   externalId: z.string().trim().min(1).max(200),
@@ -63,7 +72,7 @@ export const updateProjectBodySchema = z.object({
   aiProviderId: z.uuid().nullable().optional(),
   deliveryMode: deliveryModeSchema.optional(),
   isEnabled: z.boolean().optional(),
-  config: projectConfigSchema.partial().optional(),
+  config: projectConfigPatchSchema.optional(),
 });
 
 export type ConnectProjectBody = z.input<typeof connectProjectBodySchema>;
