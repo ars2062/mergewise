@@ -27,6 +27,7 @@ process.env.PLUGINS_DIR = join(tmpdir(), `mergewise-plugins-${process.pid}`);
 export default defineConfig({
   ssr: { resolve: { conditions: ['@mergewise/source', 'node'] } },
   test: {
+    include: ['src/**/*.test.ts'],
     globalSetup: './src/test/global-setup.ts',
     fileParallelism: false,
   },

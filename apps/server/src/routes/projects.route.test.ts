@@ -271,6 +271,19 @@ describe('/api/projects and /webhooks/gitlab', () => {
     expect(response.statusCode).toBe(409);
   });
 
+  it('preserves trigger settings when only review settings are updated', async () => {
+    const response = await t.inject({
+      method: 'PATCH',
+      url: `/api/projects/${projectId}`,
+      payload: { config: { language: 'French' } },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().config).toMatchObject({
+      language: 'French',
+      skipLabel: 'no-bot',
+    });
+  });
+
   it('lets viewers read but not change projects', async () => {
     await t.inject({
       method: 'POST',

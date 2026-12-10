@@ -8,11 +8,12 @@
     "build": "tsc -p tsconfig.build.json && node -e \"require('node:fs').cpSync('src/prompts/defaults', 'dist/prompts/defaults', { recursive: true })\"",
     "start": "node dist/main.js",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.e2e.json",
     "typeorm": "tsx --conditions=@mergewise/source --env-file-if-exists=../../.env node_modules/typeorm/cli.js",
     "migration:generate": "pnpm typeorm migration:generate -d src/db/data-source.ts",
     "migration:run": "pnpm typeorm migration:run -d src/db/data-source.ts",
-    "migration:revert": "pnpm typeorm migration:revert -d src/db/data-source.ts"
+    "migration:revert": "pnpm typeorm migration:revert -d src/db/data-source.ts",
+    "test:browser": "playwright test"
   },
   "dependencies": {
     "@ai-sdk/amazon-bedrock": "^5.0.150",
@@ -38,6 +39,7 @@
   },
   "devDependencies": {
     "@ai-sdk/provider": "^4.0.39",
+    "@playwright/test": "^1.65.2",
     "@types/node": "^24.19.4",
     "@types/pg": "^8.23.1",
     "jose": "^6.2.18",
