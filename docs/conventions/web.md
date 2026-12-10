@@ -83,3 +83,19 @@ export const UsersTable = (props: UsersTableProps) => {
 ## Auth in routes
 
 Wrap routes in `<RequireAuth />` (signed in) or `<RequireAuth role="admin" />` in `src/router/app.router.tsx`. Inside, `useCurrentUser()` returns the user. Hiding a nav item is cosmetic; the server enforces roles.
+
+## Browser tests
+
+- Run `docker compose up -d db`, install Chromium once with `pnpm --filter @mergewise/server exec playwright install chromium`, then run `pnpm test:browser`. Playwright builds the web app and starts a dedicated Fastify server at `http://127.0.0.1:3100`; port 3101 hosts fake GitLab. Both ports must be free.
+- Configuration: `apps/server/playwright.config.ts`; browser scenarios and the test server: `apps/server/e2e/`. These are separate from Vitest's `src/**/*.test.ts` suites.
+- Each run creates a uniquely named `mergewise_e2e_<uuid>` Postgres database, using connection credentials from `TEST_DATABASE_URL`, then `DATABASE_URL`, then local defaults. The configured database itself is never reset. The database user needs permission to create databases. Normal shutdown drops the generated database; a forced kill may leave it behind.
+- Every browser test clears application tables in the generated database; migration history stays intact. The optional `admin` fixture seeds an administrator and a session directly, while setup and login scenarios exercise the real forms. Tests run with one worker because they share that database.
+- Coverage lives in separate scenario files:
+  - `onboarding.test.ts`: first-admin setup, optional wizard skips, login/session persistence, project connection and review navigation.
+  - `auth.test.ts`: validation, completed setup, wrong credentials, protected redirects, logout, session expiry, viewer/maintainer UI and API permissions.
+  - `projects.test.ts`: duplicate protection, GitLab webhook refusal, settings and pause persistence, cancellation and confirmed disconnect.
+  - `reviews.test.ts`: empty history, pagination and project/job/status filters, failed reviews, findings, thread outcomes and agent trace.
+  - `settings.test.ts`: AI provider and GitLab connection management, connection checks, users and roles, password changes, prompt validation, persistence, history and reset.
+  - `reliability.test.ts`: failed mutation recovery, delayed loading and phone navigation in dark mode.
+- Browser/API traffic is real; GitLab is a local HTTP fake, the queue is in memory, and review data is seeded directly in Postgres. Only the mutation-failure and delayed-loading scenarios intercept browser requests. No external AI or SCM credentials are needed.
+- CI installs Chromium and runs `pnpm test:browser`. Failed runs upload the HTML report, screenshots and traces. Local reports are under `apps/server/playwright-report` and `apps/server/test-results` (ignored by git).

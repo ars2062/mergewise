@@ -49,6 +49,7 @@ pnpm dev                     # tsx watch, loads ../../.env
 - Validate bodies and params with the zod schemas from `@mergewise/shared` (`schema.parse(request.body)`); a `ZodError` becomes a 400 in `buildApp`'s error handler.
 - Errors the client should show: `reply.code(4xx).send({ message })`. The web app displays `message` as is, so write it for a person.
 - Test routes with `buildApp(...)` + `app.inject(...)`; no listening server.
+- Partial project config updates use the default-free patch schema in `@mergewise/shared`. Omitted settings must stay omitted; applying config defaults during PATCH would overwrite settings saved by other tabs.
 
 ## Auth
 

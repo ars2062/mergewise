@@ -119,6 +119,35 @@ Credentials are encrypted at rest with AES-256-GCM. Sessions are httpOnly cookie
 
 Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers the setup, the conventions and how changes are released.
 
+## Testing
+
+[![CI](https://github.com/ars2062/mergewise/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ars2062/mergewise/actions/workflows/ci.yml?query=branch%3Amain)
+
+Use Node.js 24.7 or newer and the pnpm version pinned in `package.json`, with `.env` configured as described in the [development setup](CONTRIBUTING.md#setup). From the repository root:
+
+```sh
+pnpm install --frozen-lockfile
+docker compose up -d db
+pnpm test
+```
+
+| Suite                          | Command                                | Covers                                                                                                                                                                                                             |
+| ------------------------------ | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Backend (Vitest)               | `pnpm --filter @mergewise/server test` | API routes, authentication and permissions, migrations, review jobs and guardrails, webhooks, and real PostgreSQL/pg-boss integration. AI and GitLab calls are mocked.                                             |
+| Shared (Vitest)                | `pnpm --filter @mergewise/shared test` | Request schemas, configuration updates, roles, and prompt templates.                                                                                                                                               |
+| Browser (Playwright, Chromium) | `pnpm test:browser`                    | Setup and login, session expiry and logout, permissions, project lifecycle and failures, review history and filters, findings/threads/trace, settings management, loading and retry states, and mobile navigation. |
+
+`pnpm test` runs the backend and shared suites. Install Chromium once, then run the browser suite separately:
+
+```sh
+pnpm --filter @mergewise/server exec playwright install chromium
+pnpm test:browser
+```
+
+Backend tests use `TEST_DATABASE_URL` when set, otherwise the database name from `DATABASE_URL` with `_test` appended. Browser tests create a separate temporary database, build the web app, and start their own servers on ports 3100 and 3101. Both suites need PostgreSQL credentials that can create databases; local defaults match Docker Compose. Browser tests use a local fake GitLab service, an in-memory queue, and seeded review data, so no external AI or SCM credentials are needed.
+
+The CI badge shows the latest `main` workflow status. Open the linked workflow for test results; failed browser runs upload an HTML report, screenshots, and traces. Local browser reports are in `apps/server/playwright-report` and `apps/server/test-results`.
+
 ## License
 
 [MIT](LICENSE)
