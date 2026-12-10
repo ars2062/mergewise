@@ -38,6 +38,7 @@ It runs on your infrastructure with the model you choose, including one you host
 - **Conversations.** The bot answers replies in its threads, resolves when the point is settled or fixed, and stops after a reply limit. `won't fix` resolves without asking the model.
 - **Autofill.** `ai-auto-subject` in the title or `ai-auto-description` in the description gets filled in from the diff, following your MR template, without touching your other text.
 - **Commands.** `/ai-review`, `/ai-review describe`, `/ai-review ask <question>`.
+- **Subscription connections (experimental).** Admin-managed browser login for ChatGPT/Codex and Claude, alongside API keys. [Setup and limitations](https://ars2062.github.io/mergewise/integrations/ai-providers#chatgpt-and-claude-subscriptions-experimental).
 - **Any model.** LiteLLM, vLLM, Ollama, OpenRouter, OpenAI, Azure, Anthropic, Gemini, Bedrock.
 - **Prompts you control.** A strong default, layered with global, project and repository overrides, with a versioned editor, live preview against a real MR and variable autocomplete.
 - **Plugins.** Skill packs from git (ponytail and superpowers presets) and code plugins that add tools and hooks, behind admin-only guardrails and an audit log.
@@ -94,6 +95,8 @@ A handful of [environment variables](https://ars2062.github.io/mergewise/configu
 - **Code plugins** are npm packages built with [`@mergewise/plugin-sdk`](packages/plugin-sdk): tools for the reviewer, prompt text, and hooks before and after a review. Off unless the server sets `ALLOW_CODE_PLUGINS=true`. [Writing](https://ars2062.github.io/mergewise/plugins/code-plugins) · [Security model](https://ars2062.github.io/mergewise/plugins/security)
 
 ## Roadmap
+
+- Additional provider authentication: OpenRouter OAuth, Azure Entra ID, Google Vertex AI identity, and AWS Bedrock roles/temporary credentials
 
 - GitHub pull requests (the code host layer is an interface; GitLab is the first implementation)
 - API tokens for scripts and CI
