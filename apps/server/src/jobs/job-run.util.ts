@@ -1,4 +1,8 @@
-import { type ProjectConfig, projectConfigSchema } from '@mergewise/shared';
+import {
+  isSubscriptionProvider,
+  type ProjectConfig,
+  projectConfigSchema,
+} from '@mergewise/shared';
 import type { FastifyBaseLogger } from 'fastify';
 import type { DataSource } from 'typeorm';
 
@@ -122,6 +126,7 @@ export const costOf = (
   inputTokens: number,
   outputTokens: number,
 ) =>
+  (provider && isSubscriptionProvider(provider.kind)) ||
   provider?.inputPricePerMillion == null ||
   provider.outputPricePerMillion == null
     ? null

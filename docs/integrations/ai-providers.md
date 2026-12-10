@@ -30,6 +30,24 @@ API key, model (`gpt-4.1`, `o4-mini`). Base URL only for a proxy.
 
 API key and model (`claude-sonnet-5-5`, `claude-opus-5-5`). Base URL only for a proxy.
 
+## ChatGPT and Claude subscriptions (experimental)
+
+These are separate provider options from the OpenAI and Anthropic API-key integrations. An admin connects a subscription account inside mergewise; projects explicitly select that named connection. Background jobs use that account even when a different user triggers the review. Multiple named connections are supported, without automatic account rotation.
+
+1. Add **ChatGPT subscription (experimental)** or **Claude subscription (experimental)**. Enter a name identifying the account and a model available to that subscription, then save.
+2. Select **Connect ChatGPT** or **Connect Claude**, and open the sign-in link in your browser. Credentials are entered only on the provider's site.
+3. For ChatGPT, copy the **entire final address** beginning `http://localhost:1455/auth/callback`, including `code` and `state`. That page may fail to load when mergewise runs remotely; this is expected. Close other Codex login sessions first so they do not consume the response.
+4. For Claude, copy the complete authorization code including its `#state` suffix, or the complete callback URL. Paste it into **Sign-in response** and select **Finish connecting**. Attempts expire after ten minutes and belong to the admin who started them.
+5. Save the form, then run **Test** to verify model access and tool calling before assigning the connection to a project.
+
+The completion step works with Docker, Kubernetes and remote installations: no callback listener, exposed local port, provider password storage or separately deployed gateway is required. Reopen **Edit** to resume a pending sign-in, reconnect, or disconnect an account. Disconnecting prevents subsequent requests; a request already sent to the provider may finish.
+
+Tokens and pending PKCE verifiers are encrypted in Postgres using `SECRET_KEY`. Access tokens refresh automatically, with refresh serialized per connection across workers. Restarting mergewise preserves the connection. A rejected token requires reconnecting; a failed reconnect keeps the previous credentials. Cancelling a sign-in does not disconnect an existing account. Local disconnect removes stored credentials; manage provider-side authorization separately if you also need to revoke access there.
+
+Subscription runs consume the connected account's quota. Rate limits or unavailable models are reported as errors; mergewise never falls back to billed API access. Token counts are recorded, but monetary cost is shown as unknown. API keys, custom base URLs and token prices are not accepted for subscription connections.
+
+These integrations use subscription OAuth and provider-specific inference endpoints. They are experimental compatibility integrations, not a guarantee of official third-party support. Provider changes or account restrictions can interrupt sign-in or inference; API-key providers remain independently available. Synthetic tests validate the protocol and review loop; release qualification also requires a real login, refresh and background review with each provider.
+
 ## Google Gemini
 
 API key from Google AI Studio and the model (`gemini-2.5-pro`).

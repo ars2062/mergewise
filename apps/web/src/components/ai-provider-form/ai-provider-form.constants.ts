@@ -16,6 +16,18 @@ export const AI_PROVIDER_KIND_INFO: Record<AiProviderKind, KindInfo> = {
     baseUrlPlaceholder: 'http://litellm:4000/v1',
     isBaseUrlShown: true,
   },
+  'openai-subscription': {
+    label: 'ChatGPT subscription (experimental)',
+    modelLabel: 'Codex model',
+    modelPlaceholder: 'Enter a model available to your Codex subscription',
+    isBaseUrlShown: false,
+  },
+  'anthropic-subscription': {
+    label: 'Claude subscription (experimental)',
+    modelLabel: 'Claude model',
+    modelPlaceholder: 'Enter a model available to your Claude subscription',
+    isBaseUrlShown: false,
+  },
   openai: {
     label: 'OpenAI',
     modelLabel: 'Model',

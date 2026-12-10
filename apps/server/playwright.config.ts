@@ -15,6 +15,8 @@ const database = new URL(
 );
 database.pathname = `/mergewise_e2e_${randomUUID().replaceAll('-', '')}`;
 process.env.BROWSER_DATABASE_URL ??= database.toString();
+process.env.DATABASE_URL = process.env.BROWSER_DATABASE_URL;
+process.env.SECRET_KEY = Buffer.alloc(32, 1).toString('base64');
 
 export default defineConfig({
   testDir: './e2e',
@@ -36,7 +38,7 @@ export default defineConfig({
     reuseExistingServer: false,
     env: {
       DATABASE_URL: process.env.BROWSER_DATABASE_URL,
-      SECRET_KEY: Buffer.alloc(32, 1).toString('base64'),
+      SECRET_KEY: process.env.SECRET_KEY,
       NODE_ENV: 'test',
     },
   },

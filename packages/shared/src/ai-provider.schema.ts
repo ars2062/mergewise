@@ -19,6 +19,8 @@ export const AI_PROVIDER_KINDS = [
   'anthropic',
   'google',
   'bedrock',
+  'openai-subscription',
+  'anthropic-subscription',
 ] as const;
 
 export const aiProviderKindSchema = z.enum(AI_PROVIDER_KINDS);
@@ -29,7 +31,15 @@ export type AiProviderKind = z.infer<typeof aiProviderKindSchema>;
 const NEEDS_BASE_URL: AiProviderKind[] = ['openai-compatible', 'azure'];
 
 /** Kinds that can run without an API key (local servers, AWS credentials from the environment). */
-const API_KEY_OPTIONAL: AiProviderKind[] = ['openai-compatible', 'bedrock'];
+export const isSubscriptionProvider = (kind: AiProviderKind) =>
+  kind === 'openai-subscription' || kind === 'anthropic-subscription';
+
+const API_KEY_OPTIONAL: AiProviderKind[] = [
+  'openai-compatible',
+  'bedrock',
+  'openai-subscription',
+  'anthropic-subscription',
+];
 
 export const createAiProviderBodySchema = z
   .object({
@@ -43,6 +53,22 @@ export const createAiProviderBodySchema = z
     outputPricePerMillion: pricePerMillionSchema,
   })
   .superRefine((value, context) => {
+    if (isSubscriptionProvider(value.kind)) {
+      for (const field of [
+        'baseUrl',
+        'apiKey',
+        'region',
+        'inputPricePerMillion',
+        'outputPricePerMillion',
+      ] as const) {
+        if (value[field] != null)
+          context.addIssue({
+            code: 'custom',
+            path: [field],
+            message: 'Subscription connections do not use this setting',
+          });
+      }
+    }
     if (NEEDS_BASE_URL.includes(value.kind) && !value.baseUrl) {
       context.addIssue({
         code: 'custom',
@@ -88,6 +114,8 @@ export type AiProviderDto = {
   baseUrl: string | null;
   region: string | null;
   hasApiKey: boolean;
+  connectionStatus: 'disconnected' | 'connected' | 'reconnect-required';
+  accountLabel: string | null;
   /** USD per million tokens; `null` when unknown, so cost isn't shown. */
   inputPricePerMillion: number | null;
   outputPricePerMillion: number | null;
@@ -98,4 +126,19 @@ export type AiProviderTestResultDto = {
   ok: boolean;
   latencyMs: number;
   error?: string;
+};
+
+export const completeSubscriptionLoginBodySchema = z.object({
+  attemptId: z.uuid(),
+  response: z.string().trim().min(1).max(8192),
+});
+export const subscriptionAttemptBodySchema = z.object({ attemptId: z.uuid() });
+export type CompleteSubscriptionLoginBody = z.infer<
+  typeof completeSubscriptionLoginBodySchema
+>;
+export type SubscriptionLoginDto = {
+  attemptId: string;
+  authorizationUrl: string;
+  expiresAt: string;
+  instructions: string;
 };

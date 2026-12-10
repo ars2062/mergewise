@@ -1,5 +1,4 @@
 import {
-  type AiProviderDto,
   createAiProviderBodySchema,
   updateAiProviderBodySchema,
 } from '@mergewise/shared';
@@ -10,7 +9,8 @@ import { z } from 'zod';
 import {
   createLanguageModel,
   testLanguageModel,
-} from '../ai/ai-provider.service.js';
+  toAiProviderDto,
+} from '../ai/index.js';
 import { requireRole } from '../auth/index.js';
 import { isUniqueViolation } from '../db/db.util.js';
 import { AiProvider } from '../db/entities/ai-provider.entity.js';
@@ -23,19 +23,6 @@ const paramsSchema = z.object({ id: z.uuid() });
 
 const NAME_TAKEN = { message: 'A provider with that name already exists' };
 const NOT_FOUND = { message: 'Provider not found' };
-
-const toDto = (provider: AiProvider): AiProviderDto => ({
-  id: provider.id,
-  name: provider.name,
-  kind: provider.kind,
-  model: provider.model,
-  baseUrl: provider.baseUrl,
-  region: provider.region,
-  hasApiKey: provider.apiKey !== null,
-  inputPricePerMillion: provider.inputPricePerMillion,
-  outputPricePerMillion: provider.outputPricePerMillion,
-  createdAt: provider.createdAt.toISOString(),
-});
 
 /**
  * Registers AI provider management under `/api/ai-providers`: maintainers list (to pick one
@@ -54,7 +41,7 @@ export const aiProvidersRoute = async (
     { preHandler: requireRole('maintainer') },
     async () => {
       const list = await providers.find({ order: { createdAt: 'ASC' } });
-      return list.map(toDto);
+      return list.map(toAiProviderDto);
     },
   );
 
@@ -62,7 +49,7 @@ export const aiProvidersRoute = async (
     const body = createAiProviderBodySchema.parse(request.body);
     try {
       const provider = await providers.save(providers.create(body));
-      return reply.code(201).send(toDto(provider));
+      return reply.code(201).send(toAiProviderDto(provider));
     } catch (error) {
       if (!isUniqueViolation(error)) throw error;
       return reply.code(409).send(NAME_TAKEN);
@@ -80,7 +67,8 @@ export const aiProvidersRoute = async (
     });
     if (!merged.success) throw merged.error;
     try {
-      return toDto(await providers.save(providers.merge(provider, body)));
+      if (Object.keys(body).length) await providers.update(id, body);
+      return toAiProviderDto(await providers.findOneByOrFail({ id }));
     } catch (error) {
       if (!isUniqueViolation(error)) throw error;
       return reply.code(409).send(NAME_TAKEN);

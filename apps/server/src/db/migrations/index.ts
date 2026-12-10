@@ -1,3 +1,4 @@
+import { SubscriptionConnections1796930119403 } from './1796930119403-SubscriptionConnections.js';
 import { Auth1795942119851 } from './1795942119851-Auth.js';
 import { Connections1795942812515 } from './1795942812515-Connections.js';
 import { Plugins1795950727138 } from './1795950727138-Plugins.js';
@@ -18,4 +19,5 @@ export const migrations = [
   Plugins1795950727138,
   Costs1795959358854,
   Sso1795960029309,
+  SubscriptionConnections1796930119403,
 ];

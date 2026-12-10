@@ -18,6 +18,7 @@ import { promptsRoute } from './routes/prompts.route.js';
 import { reviewsRoute } from './routes/reviews.route.js';
 import { scmConnectionsRoute } from './routes/scm-connections.route.js';
 import { ssoRoute } from './routes/sso.route.js';
+import { subscriptionAuthRoute } from './routes/subscription-auth.route.js';
 import { usersRoute } from './routes/users.route.js';
 import { gitlabWebhookRoute } from './routes/webhooks/gitlab.route.js';
 import { ScmError } from './scm/index.js';
@@ -71,6 +72,7 @@ export const buildApp = (options: AppOptions) => {
   app.register(authProvidersRoute, { dataSource });
   app.register(usersRoute, { dataSource });
   app.register(aiProvidersRoute, { dataSource });
+  app.register(subscriptionAuthRoute, { dataSource });
   app.register(scmConnectionsRoute, { dataSource });
   app.register(projectsRoute, { dataSource });
   app.register(promptsRoute, { dataSource });

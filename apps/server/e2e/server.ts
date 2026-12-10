@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import Fastify from 'fastify';
 import pg from 'pg';
 
+import { SUBSCRIPTION_OAUTH } from '../src/ai/subscription-auth.service.js';
 import { buildApp } from '../src/app.js';
 import { dataSource } from '../src/db/data-source.js';
 import { env } from '../src/env.js';
@@ -18,6 +19,48 @@ await createDatabase();
 await dataSource.initialize();
 
 const gitlab = Fastify();
+gitlab.addContentTypeParser(
+  'application/x-www-form-urlencoded',
+  { parseAs: 'string' },
+  (_request, body, done) =>
+    done(null, Object.fromEntries(new URLSearchParams(body as string))),
+);
+gitlab.post<{ Body: Record<string, string> }>(
+  '/oauth/token',
+  async (request, reply) => {
+    if (request.body.code === 'rejected-code')
+      return reply.code(400).send({ error: 'invalid_grant' });
+    if (
+      request.body.grant_type !== 'authorization_code' ||
+      request.body.code !== 'browser-code' ||
+      !request.body.code_verifier
+    )
+      return reply.code(400).send({ error: 'invalid_request' });
+    return {
+      access_token: 'browser-access-secret',
+      refresh_token: 'browser-refresh-secret',
+      expires_in: 3600,
+      id_token: `header.${Buffer.from(
+        JSON.stringify({
+          email: 'subscriber@example.com',
+          'https://api.openai.com/auth': {
+            chatgpt_account_id: 'browser-account',
+          },
+        }),
+      ).toString('base64url')}.signature`,
+    };
+  },
+);
+const upstreamFetch = globalThis.fetch;
+globalThis.fetch = (input, init) =>
+  upstreamFetch(
+    Object.values(SUBSCRIPTION_OAUTH).some(
+      (config) => config.tokenUrl === String(input),
+    )
+      ? 'http://127.0.0.1:3101/oauth/token'
+      : input,
+    init,
+  );
 const project = {
   id: 3,
   path_with_namespace: 'group/browser-app',
@@ -72,6 +115,7 @@ const { queue } = createFakeQueue();
 const app = buildApp({
   dataSource,
   queue,
+  trustProxy: true,
   webDir: resolve('../web/dist'),
 });
 await app.listen({ host: '127.0.0.1', port: 3100 });
