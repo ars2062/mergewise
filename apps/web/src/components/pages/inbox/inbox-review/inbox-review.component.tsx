@@ -44,9 +44,11 @@ export const InboxReview = (props: InboxReviewProps) => {
   const [unselected, setUnselected] = useState<Set<string>>(new Set());
   const [postAs, setPostAs] = useState<'draft' | 'publish'>('draft');
   const selectedIds = review.findings
+    .filter((finding) => finding.state === 'pending')
     .map((finding) => finding.id)
     .filter((id) => !unselected.has(id));
   const unselectedIds = review.findings
+    .filter((finding) => finding.state === 'pending')
     .map((finding) => finding.id)
     .filter((id) => unselected.has(id));
 
@@ -106,7 +108,10 @@ export const InboxReview = (props: InboxReviewProps) => {
                 <FindingCard
                   key={finding.id}
                   finding={finding}
-                  isSelected={!unselected.has(finding.id)}
+                  projectId={review.project.id}
+                  isSelected={
+                    finding.state === 'pending' && !unselected.has(finding.id)
+                  }
                   onSelectedChange={(isSelected) =>
                     setSelected(finding.id, isSelected)
                   }

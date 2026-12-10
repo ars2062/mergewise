@@ -1,5 +1,6 @@
-import { Loader, Paper, Stack, Text, Title } from '@mantine/core';
+import { Loader, Paper, Stack, Switch, Text, Title } from '@mantine/core';
 import { hasRole } from '@mergewise/shared';
+import { useState } from 'react';
 
 import { useCurrentUser, useInboxQuery } from '../api';
 import { EmptyState } from '../components/empty-state';
@@ -7,7 +8,8 @@ import { InboxReview } from '../components/pages/inbox';
 
 export default function InboxPage() {
   const user = useCurrentUser();
-  const inbox = useInboxQuery();
+  const [includeRejected, setIncludeRejected] = useState(false);
+  const inbox = useInboxQuery(includeRejected);
   const canEdit = hasRole(user.role, 'maintainer');
 
   return (
@@ -19,6 +21,11 @@ export default function InboxPage() {
           posting, fix the wording, and post them.
         </Text>
       </Stack>
+      <Switch
+        label="Show dismissed findings"
+        checked={includeRejected}
+        onChange={(event) => setIncludeRejected(event.currentTarget.checked)}
+      />
       {!inbox.data && <Loader />}
       {inbox.data?.length === 0 && (
         <Paper withBorder radius="md">

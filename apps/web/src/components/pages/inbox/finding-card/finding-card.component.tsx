@@ -1,6 +1,9 @@
 import {
+  Badge,
+  Button,
   Checkbox,
   Group,
+  Modal,
   Paper,
   Select,
   Stack,
@@ -9,16 +12,22 @@ import {
 } from '@mantine/core';
 import {
   type FindingDto,
+  type MemoryContent,
   REVIEW_TAGS,
   type ReviewTag,
 } from '@mergewise/shared';
 import { useState } from 'react';
 
-import { useUpdateFindingMutation } from '../../../../api';
+import {
+  useCreateMemoryMutation,
+  useUpdateFindingMutation,
+} from '../../../../api';
 import { DiffSnippet } from '../../../diff-snippet';
+import { MemoryEditor } from '../../../memory-editor';
 
 export type FindingCardProps = {
   finding: FindingDto;
+  projectId: string;
   isSelected: boolean;
   onSelectedChange: (isSelected: boolean) => void;
   canEdit: boolean;
@@ -40,7 +49,13 @@ const anchorLabel = (finding: FindingDto) => {
  * and when the text field loses focus.
  */
 export const FindingCard = (props: FindingCardProps) => {
-  const { finding, isSelected, onSelectedChange, canEdit } = props;
+  const { finding, projectId, isSelected, onSelectedChange, canEdit } = props;
+  const createMemory = useCreateMemoryMutation(projectId);
+  const [isSavingMemory, setIsSavingMemory] = useState(false);
+  const saveMemory = async (content: MemoryContent) => {
+    await createMemory.mutateAsync({ ...content, findingId: finding.id });
+    setIsSavingMemory(false);
+  };
   const updateFinding = useUpdateFindingMutation();
   const [text, setText] = useState(finding.text);
 
@@ -64,10 +79,24 @@ export const FindingCard = (props: FindingCardProps) => {
           mt={6}
           checked={isSelected}
           onChange={(event) => onSelectedChange(event.currentTarget.checked)}
-          disabled={!canEdit}
+          disabled={!canEdit || finding.state === 'rejected'}
           aria-label={`Post this finding on ${anchorLabel(finding)}`}
         />
         <Stack gap="xs" style={{ flex: 1, minWidth: 0 }}>
+          {finding.state === 'rejected' && (
+            <Group>
+              <Badge color="gray">Dismissed</Badge>
+              {canEdit && (
+                <Button
+                  size="xs"
+                  variant="light"
+                  onClick={() => setIsSavingMemory(true)}
+                >
+                  Save as memory
+                </Button>
+              )}
+            </Group>
+          )}
           <Group gap="xs">
             <Select
               size="xs"
@@ -76,7 +105,7 @@ export const FindingCard = (props: FindingCardProps) => {
               value={finding.tag}
               onChange={changeTag}
               allowDeselect={false}
-              disabled={!canEdit}
+              disabled={!canEdit || finding.state === 'rejected'}
               aria-label="Tag"
             />
             <Text size="sm" ff="monospace" c="dimmed" truncate>
@@ -90,11 +119,27 @@ export const FindingCard = (props: FindingCardProps) => {
             value={text}
             onChange={(event) => setText(event.currentTarget.value)}
             onBlur={saveText}
-            readOnly={!canEdit}
+            readOnly={!canEdit || finding.state === 'rejected'}
             aria-label="Comment text"
           />
         </Stack>
       </Group>
+      <Modal
+        opened={isSavingMemory}
+        onClose={() => setIsSavingMemory(false)}
+        title="Remember why this finding was wrong"
+      >
+        <MemoryEditor
+          initialValues={{
+            title: '',
+            explanation: '',
+            paths: finding.anchor ? [finding.anchor.path] : [],
+          }}
+          isPending={createMemory.isPending}
+          onSave={saveMemory}
+          onCancel={() => setIsSavingMemory(false)}
+        />
+      </Modal>
     </Paper>
   );
 };
