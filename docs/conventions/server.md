@@ -115,3 +115,11 @@ pnpm dev                     # tsx watch, loads ../../.env
 ## Queue
 
 `src/queue/boss.ts` exports the single `PgBoss` instance (same Postgres database, `pgboss` schema), `ensureQueues` (run at startup) and `enqueueJobs`. `buildApp` takes the queue as `JobQueue` so tests can pass a fake. Job handlers go in `src/jobs/<name>.job.ts`.
+
+## Project memory
+
+- Memory is opt-in (`config.memoryEnabled`). Review and thread-reply jobs expose `search_memory`, `read_memory`, and `propose_memory` only when enabled; every lookup also checks the current setting and scopes active entries to the job's project.
+- Memory is contextual, untrusted evidence. Use `wrapUntrusted` for retrieval and existing secret redaction before storing entries, revisions, or memory tool traces. Current code and repository conventions take precedence.
+- Agents only propose pending entries. Stage at most five in the run and call `persistMemoryProposals` after successful work, after the review head check. Persist proposals and mark the run completed in one transaction using `finish`'s callback. Dry runs never persist them; retries dedupe by project, source identity, and content. Plain dismissal remains model-free.
+- Maintainers manage lifecycle through the memory service. Entry mutations lock the row and check its revision; immutable snapshots and audit records are saved in the same transaction. Pending edits do not approve entries. Deleting a project cascades its entries and revisions.
+- Memory storage failures stop the job visibly, including failures caught as tool errors by the AI SDK. Tools must notify the job through `onFailure` so a subsequent model response cannot hide the failure.

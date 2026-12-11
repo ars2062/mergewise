@@ -12,6 +12,7 @@ import { authProvidersRoute } from './routes/auth-providers.route.js';
 import { dashboardRoute } from './routes/dashboard.route.js';
 import { healthRoute } from './routes/health.route.js';
 import { inboxRoute } from './routes/inbox.route.js';
+import { memoryRoute } from './routes/memory.route.js';
 import { pluginsRoute } from './routes/plugins.route.js';
 import { projectsRoute } from './routes/projects.route.js';
 import { promptsRoute } from './routes/prompts.route.js';
@@ -75,6 +76,7 @@ export const buildApp = (options: AppOptions) => {
   app.register(subscriptionAuthRoute, { dataSource });
   app.register(scmConnectionsRoute, { dataSource });
   app.register(projectsRoute, { dataSource });
+  app.register(memoryRoute, { dataSource });
   app.register(promptsRoute, { dataSource });
   app.register(inboxRoute, { dataSource });
   app.register(pluginsRoute, { dataSource });

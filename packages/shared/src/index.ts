@@ -1,6 +1,7 @@
 export * from './ai-provider.schema.js';
 export * from './auth-provider.schema.js';
 export * from './form.schema.js';
+export * from './memory.schema.js';
 export * from './plugin.schema.js';
 export * from './project.schema.js';
 export * from './prompt.schema.js';

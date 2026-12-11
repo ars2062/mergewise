@@ -41,3 +41,7 @@ A run that hits a limit is marked failed and posts nothing.
 ## Prompts and skills
 
 Each project can add to or replace the global prompts (**Prompts** tab) and change which skills it uses (**Skills** tab). See [Prompts](/configuration/prompts) and [Skill packs](/plugins/skill-packs).
+
+## Project memory
+
+Memory is disabled by default. In the **Memory** tab, enable retrieval of approved project knowledge and agent proposals. Maintainers approve proposed lessons, manage entries and their revisions, and archive outdated decisions. See [Project memory](./project-memory) for the workflow and limits.

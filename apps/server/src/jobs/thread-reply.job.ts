@@ -1,9 +1,15 @@
+import type { MemoryContent } from '@mergewise/shared';
+
 import { runAgent } from '../agent/agent.service.js';
 import {
   diffContext,
   numberLines,
   wrapUntrusted,
 } from '../agent/model-input.util.js';
+import {
+  createMemoryTools,
+  MEMORY_GUIDANCE,
+} from '../agent/tools/memory.tool.js';
 import { createMrReadTools } from '../agent/tools/mr-read.tool.js';
 import {
   createConcludeThreadTool,
@@ -14,6 +20,7 @@ import {
   ReviewComment,
   type ThreadOutcome,
 } from '../db/entities/review-comment.entity.js';
+import { persistMemoryProposals } from '../memory/index.js';
 import { createLoadSkillTool } from '../plugins/skill.service.js';
 import { renderPrompt } from '../prompts/prompt.service.js';
 import type { Discussion, FileChange, ScmProvider } from '../scm/index.js';
@@ -135,7 +142,7 @@ export const runThreadReplyJob = async (deps: JobDeps, job: ThreadReplyJob) => {
   }
   if (!project.aiProvider) return;
 
-  const { recordSteps, finish } = await startJobRun(dataSource, context, {
+  const { run, recordSteps, finish } = await startJobRun(dataSource, context, {
     jobType: 'threadReply',
   });
   try {
@@ -148,9 +155,12 @@ export const runThreadReplyJob = async (deps: JobDeps, job: ThreadReplyJob) => {
     const result: { conclusion: ThreadConclusion | null } = {
       conclusion: null,
     };
+    const proposals: MemoryContent[] = [];
+    const memoryFailures: unknown[] = [];
     const agent = await runAgent({
       model: createLanguageModel(project.aiProvider),
-      system: system.prompt,
+      system:
+        system.prompt + (config.memoryEnabled ? `\n\n${MEMORY_GUIDANCE}` : ''),
       prompt: threadPrompt(discussion, comment.tag, code),
       tools: {
         ...createMrReadTools({
@@ -160,6 +170,14 @@ export const runThreadReplyJob = async (deps: JobDeps, job: ThreadReplyJob) => {
           changedSinceLastReview: null,
         }),
         ...createLoadSkillTool(system.skills),
+        ...(config.memoryEnabled
+          ? createMemoryTools({
+              dataSource,
+              projectId: project.id,
+              proposals,
+              onFailure: (error) => memoryFailures.push(error),
+            })
+          : {}),
         ...createConcludeThreadTool(result),
       },
       budget: {
@@ -171,6 +189,11 @@ export const runThreadReplyJob = async (deps: JobDeps, job: ThreadReplyJob) => {
       onStep: recordSteps,
     });
 
+    if (memoryFailures.length)
+      throw new Error(
+        'Project memory could not be read; the run was stopped.',
+        { cause: memoryFailures[0] },
+      );
     const { conclusion } = result;
     if (conclusion && !config.dryRun) {
       await scm.replyToDiscussion(mrRef, discussion.id, conclusion.message);
@@ -183,14 +206,33 @@ export const runThreadReplyJob = async (deps: JobDeps, job: ThreadReplyJob) => {
         threadOutcome: OUTCOMES[conclusion.outcome] ?? comment.threadOutcome,
       });
     }
-    await finish({
-      status: 'completed',
-      summary: conclusion
-        ? `${conclusion.outcome}: ${conclusion.message}`.slice(0, 500)
-        : 'The model did not conclude the thread.',
-      inputTokens: agent.usage.inputTokens,
-      outputTokens: agent.usage.outputTokens,
-    });
+    await finish(
+      {
+        status: 'completed',
+        summary: conclusion
+          ? `${conclusion.outcome}: ${conclusion.message}`.slice(0, 500)
+          : 'The model did not conclude the thread.',
+        inputTokens: agent.usage.inputTokens,
+        outputTokens: agent.usage.outputTokens,
+      },
+      async (manager) => {
+        if (conclusion)
+          await persistMemoryProposals({
+            dataSource,
+            manager,
+            projectId: project.id,
+            source: {
+              reviewId: run.id,
+              mrIid: job.mrIid,
+              mrWebUrl: context.mr.webUrl,
+              headSha: context.mr.diffRefs.headSha,
+              discussionId: discussion.id,
+            },
+            proposals,
+            isDryRun: config.dryRun,
+          });
+      },
+    );
   } catch (error) {
     logger.error({ error, discussionId: discussion.id }, 'thread reply failed');
     await finish({ status: 'failed', error: describeError(error) });

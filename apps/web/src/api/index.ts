@@ -3,6 +3,7 @@ export * from './auth.query';
 export * from './auth-providers.query';
 export * from './client.util';
 export * from './inbox.query';
+export * from './memory.query';
 export * from './plugins.query';
 export * from './projects.query';
 export * from './prompts.query';

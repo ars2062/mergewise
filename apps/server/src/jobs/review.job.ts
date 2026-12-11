@@ -1,8 +1,13 @@
+import type { MemoryContent } from '@mergewise/shared';
 import type { DataSource } from 'typeorm';
 
 import { runAgent } from '../agent/agent.service.js';
 import { selectFindingsToPost } from '../agent/guardrail.util.js';
 import { wrapUntrusted } from '../agent/model-input.util.js';
+import {
+  createMemoryTools,
+  MEMORY_GUIDANCE,
+} from '../agent/tools/memory.tool.js';
 import { createMrReadTools } from '../agent/tools/mr-read.tool.js';
 import {
   createReviewReportTools,
@@ -16,6 +21,7 @@ import { createLanguageModel } from '../ai/ai-provider.service.js';
 import { Finding } from '../db/entities/finding.entity.js';
 import { Review } from '../db/entities/review.entity.js';
 import { ReviewComment } from '../db/entities/review-comment.entity.js';
+import { persistMemoryProposals } from '../memory/index.js';
 import { activeCodePlugins } from '../plugins/plugin-registry.service.js';
 import { createLoadSkillTool } from '../plugins/skill.service.js';
 import { renderPrompt } from '../prompts/prompt.service.js';
@@ -165,11 +171,14 @@ export const runReviewJob = async (deps: JobDeps, job: ReviewJob) => {
         : [];
     const fixed: FixedThread[] = [];
 
+    const proposals: MemoryContent[] = [];
+    const memoryFailures: unknown[] = [];
+    const memorySystem = config.memoryEnabled ? `\n\n${MEMORY_GUIDANCE}` : '';
     const result = await runAgent({
       model: createLanguageModel(project.aiProvider),
       system: fragments
-        ? `${system.prompt}\n\n## From plugins\n\n${fragments}`
-        : system.prompt,
+        ? `${system.prompt}\n\n## From plugins\n\n${fragments}${memorySystem}`
+        : system.prompt + memorySystem,
       prompt:
         sinceSha && changedSince
           ? followUpPrompt(job.mrIid, sinceSha, changedSince, openThreads)
@@ -189,6 +198,14 @@ export const runReviewJob = async (deps: JobDeps, job: ReviewJob) => {
           report,
         }),
         ...createLoadSkillTool(system.skills),
+        ...(config.memoryEnabled
+          ? createMemoryTools({
+              dataSource,
+              projectId: project.id,
+              proposals,
+              onFailure: (error) => memoryFailures.push(error),
+            })
+          : {}),
         ...(await plugins?.tools()),
         ...(openThreads.length > 0 &&
           createResolveFixedThreadTool({
@@ -204,6 +221,11 @@ export const runReviewJob = async (deps: JobDeps, job: ReviewJob) => {
       stopTools: STOP_TOOLS,
       onStep: recordSteps,
     });
+    if (memoryFailures.length)
+      throw new Error(
+        'Project memory could not be read; the run was stopped.',
+        { cause: memoryFailures[0] },
+      );
     review.inputTokens = result.usage.inputTokens;
     review.outputTokens = result.usage.outputTokens;
     review.summary =
@@ -285,7 +307,21 @@ export const runReviewJob = async (deps: JobDeps, job: ReviewJob) => {
         }
       }
     }
-    await finish({ status: 'completed' });
+    await finish({ status: 'completed' }, async (manager) => {
+      await persistMemoryProposals({
+        dataSource,
+        manager,
+        projectId: project.id,
+        source: {
+          reviewId: review.id,
+          mrIid: mr.iid,
+          mrWebUrl: mr.webUrl,
+          headSha,
+        },
+        proposals,
+        isDryRun: config.dryRun,
+      });
+    });
     await plugins?.afterReview({
       status: 'completed',
       summary: review.summary,

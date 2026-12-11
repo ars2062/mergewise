@@ -11,10 +11,11 @@ import { api } from './client.util';
 
 const INBOX_KEY = ['inbox'];
 
-export const useInboxQuery = () =>
+export const useInboxQuery = (includeRejected = false) =>
   useQuery({
-    queryKey: INBOX_KEY,
-    queryFn: () => api<InboxReviewDto[]>('/inbox'),
+    queryKey: [...INBOX_KEY, includeRejected],
+    queryFn: () =>
+      api<InboxReviewDto[]>(`/inbox?includeRejected=${includeRejected}`),
   });
 
 const useInvalidateInbox = () => {

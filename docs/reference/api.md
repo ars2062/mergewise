@@ -56,6 +56,22 @@ Roles: **V** viewer, **M** maintainer, **A** admin. Every role includes the ones
 | PUT           | `/api/prompts`                                     | M (global: A) | Save a new version                                                    |
 | POST          | `/api/prompts/preview`                             | M             | Render for a real MR                                                  |
 
+### Project memory
+
+| Method | Path                                            | Role | Behavior                                                                                                                        |
+| ------ | ----------------------------------------------- | ---- | ------------------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/api/projects/:projectId/memory`               | V    | `{ items, total }`; `status` defaults to `active`, `offset` defaults to 0; 50 per page                                          |
+| POST   | `/api/projects/:projectId/memory`               | M    | Create active entry: `{ title, explanation, paths?, findingId? }`; optional finding must be rejected and belong to this project |
+| GET    | `/api/projects/:projectId/memory/:id`           | V    | Entry with provenance, revision and verification date                                                                           |
+| GET    | `/api/projects/:projectId/memory/:id/revisions` | V    | Immutable revision history, newest first                                                                                        |
+| PATCH  | `/api/projects/:projectId/memory/:id`           | M    | `{ title, explanation, paths?, revision }`                                                                                      |
+| POST   | `/api/projects/:projectId/memory/:id/actions`   | M    | `{ action: "approve" \| "reject" \| "archive" \| "confirm", revision }`                                                         |
+| DELETE | `/api/projects/:projectId/memory/:id`           | M    | Body `{ revision }`; deletes entry and revisions                                                                                |
+
+Enable tools with `PATCH /api/projects/:id` and `{ "config": { "memoryEnabled": true } }`. Entries remain manageable while tools are disabled. Rejected proposals appear under `status=archived`. Stale revision numbers return 409. See [Project memory](../configuration/project-memory) for trust and retrieval behavior.
+
+`GET /api/inbox?includeRejected=true` also returns dismissed findings, enabling the **Save as memory** workflow.
+
 ### Settings
 
 | Method                   | Path                                                                        | Role          |                               |
