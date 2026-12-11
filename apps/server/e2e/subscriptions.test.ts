@@ -63,7 +63,22 @@ const finishConnection = async (
         ? `http://localhost:1455/auth/callback?code=${code}&state=${state}`
         : `${code}#${state}`,
     );
-  await dialog.getByRole('button', { name: 'Finish sign-in' }).click();
+  const [completion] = await Promise.all([
+    dialog.page().waitForResponse((response) => {
+      const path = new URL(response.url()).pathname;
+      return (
+        response.request().method() === 'POST' &&
+        (/^\/api\/subscription-logins\/[^/]+\/complete$/.test(path) ||
+          /^\/api\/ai-providers\/[^/]+\/subscription\/complete$/.test(path))
+      );
+    }),
+    dialog.getByRole('button', { name: 'Finish sign-in' }).click(),
+  ]);
+  expect(completion.status()).toBe(code === 'rejected-code' ? 401 : 200);
+  if (completion.ok())
+    await expect(
+      dialog.getByLabel('Sign-in response', { exact: true }),
+    ).toHaveCount(0);
 };
 
 for (const { kind, label, modelLabel } of subscriptions) {
@@ -142,6 +157,14 @@ for (const { kind, label, modelLabel } of subscriptions) {
     await dialog
       .getByRole('button', { name: `Reconnect ${label}`, exact: true })
       .click();
+    await page.route(
+      '**/api/ai-providers/*/subscription/complete',
+      async (route) => {
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        await route.continue();
+      },
+      { times: 1 },
+    );
     await finishConnection(dialog, label);
     await expect(
       dialog.getByText(`Connected with ${label} · subscriber@example.com`, {
