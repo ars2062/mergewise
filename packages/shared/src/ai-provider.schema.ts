@@ -45,6 +45,7 @@ export const createAiProviderBodySchema = z
   .object({
     name: nameSchema,
     kind: aiProviderKindSchema,
+    subscriptionLoginId: z.uuid().optional(),
     model: z.string().trim().min(1).max(200),
     baseUrl: nullableUrlSchema,
     region: nullableTextSchema,
@@ -53,6 +54,12 @@ export const createAiProviderBodySchema = z
     outputPricePerMillion: pricePerMillionSchema,
   })
   .superRefine((value, context) => {
+    if (value.subscriptionLoginId && !isSubscriptionProvider(value.kind))
+      context.addIssue({
+        code: 'custom',
+        path: ['subscriptionLoginId'],
+        message: 'OAuth sign-in is only available for subscription connections',
+      });
     if (isSubscriptionProvider(value.kind)) {
       for (const field of [
         'baseUrl',
@@ -94,6 +101,8 @@ export const createAiProviderBodySchema = z
 
 /** `apiKey`: omit to keep the stored key, `null` to remove it. */
 export const updateAiProviderBodySchema = z.object({
+  kind: aiProviderKindSchema.optional(),
+  subscriptionLoginId: z.uuid().optional(),
   name: nameSchema.optional(),
   model: z.string().trim().min(1).max(200).optional(),
   baseUrl: nullableUrlSchema.optional(),
@@ -142,3 +151,27 @@ export type SubscriptionLoginDto = {
   expiresAt: string;
   instructions: string;
 };
+
+export const startSubscriptionDraftBodySchema = z.object({
+  kind: z.enum(['openai-subscription', 'anthropic-subscription']),
+});
+export type StartSubscriptionDraftBody = z.infer<
+  typeof startSubscriptionDraftBodySchema
+>;
+export type SubscriptionDraftStartDto = SubscriptionLoginDto & {
+  draftId: string;
+};
+export type SubscriptionDraftDto = {
+  id: string;
+  kind: AiProviderKind;
+  accountLabel: string | null;
+  expiresAt: string;
+};
+
+/** The provider selector represents a service; its authentication is chosen in the form. */
+export const aiProviderFamily = (kind: AiProviderKind): AiProviderKind =>
+  kind === 'openai-subscription'
+    ? 'openai'
+    : kind === 'anthropic-subscription'
+      ? 'anthropic'
+      : kind;

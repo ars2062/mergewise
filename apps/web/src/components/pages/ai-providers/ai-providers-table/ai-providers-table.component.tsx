@@ -87,7 +87,7 @@ export const AiProvidersTable = (props: AiProvidersTableProps) => {
                   }
                 >
                   {isSubscriptionProvider(provider.kind)
-                    ? provider.connectionStatus
+                    ? `OAuth: ${provider.connectionStatus.replaceAll('-', ' ')}`
                     : provider.hasApiKey
                       ? 'Stored'
                       : 'None'}

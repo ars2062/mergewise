@@ -32,13 +32,15 @@ API key and model (`claude-sonnet-5-5`, `claude-opus-5-5`). Base URL only for a 
 
 ## ChatGPT and Claude subscriptions (experimental)
 
-These are separate provider options from the OpenAI and Anthropic API-key integrations. An admin connects a subscription account inside mergewise; projects explicitly select that named connection. Background jobs use that account even when a different user triggers the review. Multiple named connections are supported, without automatic account rotation.
+Choose **OpenAI** or **Anthropic** once, then use browser sign-in or an API key in the same form. An admin connects a subscription account inside mergewise; projects explicitly select that named connection. Background jobs use that account even when a different user triggers the review. Multiple named connections are supported, without automatic account rotation.
 
-1. Add **ChatGPT subscription (experimental)** or **Claude subscription (experimental)**. Enter a name identifying the account and a model available to that subscription, then save.
-2. Select **Connect ChatGPT** or **Connect Claude**, and open the sign-in link in your browser. Credentials are entered only on the provider's site.
+1. Add a provider and choose **OpenAI** or **Anthropic**. Select **Sign in with ChatGPT** or **Sign in with Claude** immediately; you do not need to save or fill in the other fields first. The provider's sign-in page opens in a new tab; use the sign-in link if your browser blocks it.
+2. Sign in on the provider's site. Credentials are entered only there.
 3. For ChatGPT, copy the **entire final address** beginning `http://localhost:1455/auth/callback`, including `code` and `state`. That page may fail to load when mergewise runs remotely; this is expected. Close other Codex login sessions first so they do not consume the response.
-4. For Claude, copy the complete authorization code including its `#state` suffix, or the complete callback URL. Paste it into **Sign-in response** and select **Finish connecting**. Attempts expire after ten minutes and belong to the admin who started them.
-5. Save the form, then run **Test** to verify model access and tool calling before assigning the connection to a project.
+4. For Claude, copy the complete authorization code including its `#state` suffix, or the complete callback URL. Paste it into **Sign-in response** and select **Finish sign-in**. Attempts expire after ten minutes and belong to the admin who started them.
+5. Enter a connection name and a model available to your subscription, then save once. Run **Test** to verify model access and tool calling before assigning the connection to a project.
+
+OAuth authorizations are temporary until you save: no gateway appears in the list before then. Unsaved authorizations expire after 30 minutes and are removed when another sign-in starts; cancelling a pending sign-in removes it immediately. Select **Use an API key instead** to return to API settings without losing your name or model. Existing connections can switch authentication within the same service; switching clears the previous credentials and keeps project assignments.
 
 The completion step works with Docker, Kubernetes and remote installations: no callback listener, exposed local port, provider password storage or separately deployed gateway is required. Reopen **Edit** to resume a pending sign-in, reconnect, or disconnect an account. Disconnecting prevents subsequent requests; a request already sent to the provider may finish.
 

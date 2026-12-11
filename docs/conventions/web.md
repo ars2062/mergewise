@@ -78,6 +78,8 @@ export const UsersTable = (props: UsersTableProps) => {
 
 ## Forms
 
+- AI provider selectors show services once (OpenAI, Anthropic); OAuth and API keys are choices inside the form. Browser login must work before Save, without creating a gateway. Temporary authorizations attach on Save, and changing authentication preserves the entered name/model and existing project assignments.
+
 `@mantine/form` with the shared zod schema: `useForm({ initialValues, validate: schemaResolver(loginBodySchema, { sync: true }) })`. The server validates with the same schema.
 
 ## Auth in routes

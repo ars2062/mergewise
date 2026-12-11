@@ -31,7 +31,7 @@ export const SUBSCRIPTION_OAUTH = {
 } as const;
 
 type SubscriptionKind = keyof typeof SUBSCRIPTION_OAUTH;
-type PendingLogin = {
+export type PendingLogin = {
   id: string;
   userId: string;
   kind: SubscriptionKind;
@@ -66,7 +66,9 @@ export class SubscriptionAuthError extends Error {
   }
 }
 
-const subscriptionKind = (provider: AiProvider): SubscriptionKind => {
+const subscriptionKind = (
+  provider: Pick<AiProvider, 'kind'>,
+): SubscriptionKind => {
   if (!isSubscriptionProvider(provider.kind))
     throw new SubscriptionAuthError('This provider uses API credentials');
   return provider.kind as SubscriptionKind;
@@ -118,6 +120,22 @@ const lockedProvider = async (
     if (JSON.stringify(provider) !== before) await repo.save(provider);
   });
 
+export const createSubscriptionAttempt = (
+  kind: SubscriptionKind,
+  userId: string,
+) => {
+  return {
+    id: randomUUID(),
+    userId,
+    kind,
+    state: randomBytes(32).toString('base64url'),
+    verifier: randomBytes(48).toString('base64url'),
+    expiresAt: Date.now() + LOGIN_TTL,
+  } satisfies PendingLogin;
+};
+
+export const describeSubscriptionAttempt = loginDto;
+
 export const startSubscriptionLogin = async (
   dataSource: DataSource,
   id: string,
@@ -125,14 +143,10 @@ export const startSubscriptionLogin = async (
 ) => {
   let result!: SubscriptionLoginDto;
   await lockedProvider(dataSource, id, async (provider) => {
-    const pending: PendingLogin = {
-      id: randomUUID(),
+    const pending = createSubscriptionAttempt(
+      subscriptionKind(provider),
       userId,
-      kind: subscriptionKind(provider),
-      state: randomBytes(32).toString('base64url'),
-      verifier: randomBytes(48).toString('base64url'),
-      expiresAt: Date.now() + LOGIN_TTL,
-    };
+    );
     provider.subscriptionPending = JSON.stringify(pending);
     result = loginDto(pending);
   });
@@ -154,8 +168,8 @@ export const inspectSubscriptionLogin = async (
     : null;
 };
 
-const validatePending = (
-  provider: AiProvider,
+export const validateSubscriptionAttempt = (
+  provider: Pick<AiProvider, 'kind' | 'subscriptionPending'>,
   attemptId: string,
   userId: string,
 ): PendingLogin => {
@@ -275,6 +289,45 @@ const tokenMetadata = (idToken?: string) => {
   }
 };
 
+export const authorizeSubscriptionAttempt = async (
+  pending: PendingLogin,
+  code: string,
+) => {
+  const tokens = await requestTokens(pending.kind, {
+    grant_type: 'authorization_code',
+    code,
+    code_verifier: pending.verifier,
+    redirect_uri: SUBSCRIPTION_OAUTH[pending.kind].redirectUri,
+    ...(pending.kind === 'anthropic-subscription'
+      ? { state: pending.state }
+      : {}),
+  });
+  if (!tokens.refresh_token)
+    throw new SubscriptionAuthError(
+      'No refresh token was returned. Start sign-in again.',
+      502,
+    );
+  const metadata = tokenMetadata(tokens.id_token);
+  if (pending.kind === 'openai-subscription' && !metadata.accountId)
+    throw new SubscriptionAuthError(
+      'No ChatGPT account was returned. Start sign-in again.',
+      502,
+    );
+  const subscriptionCredentials = JSON.stringify({
+    accessToken: tokens.access_token,
+    refreshToken: tokens.refresh_token,
+    expiresAt: Date.now() + tokens.expires_in * 1000,
+    accountId: metadata.accountId,
+  } satisfies SubscriptionCredentials);
+  const accountLabel =
+    metadata.label ?? tokens.account?.email_address ?? 'Subscription account';
+  return {
+    subscriptionCredentials,
+    accountLabel,
+    connectionStatus: 'connected' as const,
+  };
+};
+
 export const completeSubscriptionLogin = async (
   dataSource: DataSource,
   id: string,
@@ -284,41 +337,14 @@ export const completeSubscriptionLogin = async (
 ) => {
   let failure: unknown;
   await lockedProvider(dataSource, id, async (provider) => {
-    const pending = validatePending(provider, attemptId, userId);
+    const pending = validateSubscriptionAttempt(provider, attemptId, userId);
     const code = parseSubscriptionResponse(response, pending);
     provider.subscriptionPending = null;
     try {
-      const tokens = await requestTokens(pending.kind, {
-        grant_type: 'authorization_code',
-        code,
-        code_verifier: pending.verifier,
-        redirect_uri: SUBSCRIPTION_OAUTH[pending.kind].redirectUri,
-        ...(pending.kind === 'anthropic-subscription'
-          ? { state: pending.state }
-          : {}),
-      });
-      if (!tokens.refresh_token)
-        throw new SubscriptionAuthError(
-          'No refresh token was returned. Start sign-in again.',
-          502,
-        );
-      const metadata = tokenMetadata(tokens.id_token);
-      if (pending.kind === 'openai-subscription' && !metadata.accountId)
-        throw new SubscriptionAuthError(
-          'No ChatGPT account was returned. Start sign-in again.',
-          502,
-        );
-      provider.subscriptionCredentials = JSON.stringify({
-        accessToken: tokens.access_token,
-        refreshToken: tokens.refresh_token,
-        expiresAt: Date.now() + tokens.expires_in * 1000,
-        accountId: metadata.accountId,
-      } satisfies SubscriptionCredentials);
-      provider.accountLabel =
-        metadata.label ??
-        tokens.account?.email_address ??
-        'Subscription account';
-      provider.connectionStatus = 'connected';
+      Object.assign(
+        provider,
+        await authorizeSubscriptionAttempt(pending, code),
+      );
     } catch (error) {
       failure = error;
     }
@@ -333,7 +359,12 @@ export const cancelSubscriptionLogin = async (
   attemptId: string,
 ) => {
   await lockedProvider(dataSource, id, async (provider) => {
-    validatePending(provider, attemptId, userId);
+    if (!provider.subscriptionPending) return;
+    const pending: PendingLogin = JSON.parse(provider.subscriptionPending);
+    if (pending.id !== attemptId || pending.userId !== userId)
+      throw new SubscriptionAuthError(
+        'This sign-in belongs to another login attempt.',
+      );
     provider.subscriptionPending = null;
   });
 };
