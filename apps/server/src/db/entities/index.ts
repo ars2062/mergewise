@@ -15,4 +15,5 @@ export * from './scm-connection.entity.js';
 export * from './session.entity.js';
 export * from './skill.entity.js';
 export * from './skill-setting.entity.js';
+export * from './subscription-login.entity.js';
 export * from './user.entity.js';

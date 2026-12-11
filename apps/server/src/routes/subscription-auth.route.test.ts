@@ -124,6 +124,270 @@ describe('subscription connections', () => {
     return { attempt, fetchMock, response };
   };
 
+  const draftLogin = async (kind = 'openai-subscription') => {
+    const response = await t.inject({
+      method: 'POST',
+      url: '/api/subscription-logins',
+      remoteAddress: `127.0.2.${startIndex++}`,
+      payload: { kind },
+    });
+    expect(response.statusCode).toBe(200);
+    const attempt = response.json<SubscriptionLoginDto & { draftId: string }>();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async () => Response.json(tokenResponse())),
+    );
+    const completed = await t.inject({
+      method: 'POST',
+      url: `/api/subscription-logins/${attempt.draftId}/complete`,
+      payload: completion(attempt, kind),
+    });
+    expect(completed.statusCode).toBe(200);
+    expect(completed.body).not.toContain('access-secret');
+    return attempt;
+  };
+
+  it.each(['openai-subscription', 'anthropic-subscription'])(
+    'authorizes %s before a provider exists, then attaches credentials on Save',
+    async (kind) => {
+      const before = await dataSource.getRepository(AiProvider).count();
+      const attempt = await draftLogin(kind);
+      expect(await dataSource.getRepository(AiProvider).count()).toBe(before);
+      const [raw] = await dataSource.query(
+        'SELECT "subscriptionCredentials", "subscriptionPending" FROM subscription_logins WHERE id = $1',
+        [attempt.draftId],
+      );
+      expect(raw.subscriptionCredentials).toMatch(/^v1\./);
+      expect(raw.subscriptionCredentials).not.toContain('access-secret');
+      expect(raw.subscriptionPending).toBeNull();
+      const response = await t.inject({
+        method: 'POST',
+        url: '/api/ai-providers',
+        payload: {
+          name: `Draft ${kind}`,
+          model: 'review-model',
+          kind,
+          subscriptionLoginId: attempt.draftId,
+        },
+      });
+      expect(response.statusCode).toBe(201);
+      expect(response.json()).toMatchObject({
+        connectionStatus: 'connected',
+        accountLabel: 'subscriber@example.com',
+      });
+      const row = await dataSource
+        .getRepository(AiProvider)
+        .findOneByOrFail({ id: response.json().id });
+      expect(row.subscriptionCredentials).toContain('access-secret');
+      expect(
+        await dataSource.query(
+          'SELECT id FROM subscription_logins WHERE id = $1',
+          [attempt.draftId],
+        ),
+      ).toEqual([]);
+      const replay = await t.inject({
+        method: 'POST',
+        url: '/api/ai-providers',
+        payload: {
+          name: 'replay',
+          model: 'm',
+          kind,
+          subscriptionLoginId: attempt.draftId,
+        },
+      });
+      expect(replay.statusCode).toBe(400);
+    },
+  );
+
+  it('keeps authorization reusable after a name conflict and binds it to its owner and service', async () => {
+    const existing = await createProvider();
+    const attempt = await draftLogin();
+    const payload = {
+      name: existing.name,
+      model: 'm',
+      kind: 'openai-subscription',
+      subscriptionLoginId: attempt.draftId,
+    };
+    expect(
+      (await t.inject({ method: 'POST', url: '/api/ai-providers', payload }))
+        .statusCode,
+    ).toBe(409);
+    expect(
+      (
+        await t.inject({
+          method: 'POST',
+          url: '/api/ai-providers',
+          cookie: otherAdminCookie,
+          payload: { ...payload, name: 'other-owner' },
+        })
+      ).statusCode,
+    ).toBe(400);
+    expect(
+      (
+        await t.inject({
+          method: 'POST',
+          url: '/api/ai-providers',
+          payload: {
+            ...payload,
+            name: 'other-service',
+            kind: 'anthropic-subscription',
+          },
+        })
+      ).statusCode,
+    ).toBe(400);
+    expect(
+      (
+        await t.inject({
+          method: 'POST',
+          url: '/api/ai-providers',
+          payload: { ...payload, name: 'retry-name' },
+        })
+      ).statusCode,
+    ).toBe(201);
+  });
+
+  it('switches authentication without changing gateway id, clears old credentials and requires a new API key', async () => {
+    const created = await t.inject({
+      method: 'POST',
+      url: '/api/ai-providers',
+      payload: {
+        name: 'Switch auth',
+        kind: 'openai',
+        model: 'm',
+        apiKey: 'old-key',
+        baseUrl: 'https://proxy.example',
+      },
+    });
+    const id = created.json().id;
+    const attempt = await draftLogin();
+    const switched = await t.inject({
+      method: 'PATCH',
+      url: `/api/ai-providers/${id}`,
+      payload: {
+        kind: 'openai-subscription',
+        subscriptionLoginId: attempt.draftId,
+      },
+    });
+    expect(switched.statusCode).toBe(200);
+    expect(switched.json()).toMatchObject({
+      id,
+      kind: 'openai-subscription',
+      hasApiKey: false,
+      baseUrl: null,
+      connectionStatus: 'connected',
+    });
+    const failed = await t.inject({
+      method: 'PATCH',
+      url: `/api/ai-providers/${id}`,
+      payload: { kind: 'openai' },
+    });
+    expect(failed.statusCode).toBe(400);
+    const saved = await t.inject({
+      method: 'PATCH',
+      url: `/api/ai-providers/${id}`,
+      payload: { kind: 'openai', apiKey: 'new-key' },
+    });
+    expect(saved.statusCode).toBe(200);
+    const row = await dataSource
+      .getRepository(AiProvider)
+      .findOneByOrFail({ id });
+    expect(row).toMatchObject({
+      kind: 'openai',
+      apiKey: 'new-key',
+      subscriptionCredentials: null,
+      accountLabel: null,
+      connectionStatus: 'disconnected',
+    });
+    expect(
+      (
+        await t.inject({
+          method: 'PATCH',
+          url: `/api/ai-providers/${id}`,
+          payload: { kind: 'google', apiKey: 'k' },
+        })
+      ).statusCode,
+    ).toBe(400);
+  });
+
+  it('expires and discards unsaved sign-ins without creating a gateway', async () => {
+    const attempt = await draftLogin();
+    await dataSource.query(
+      'UPDATE subscription_logins SET "expiresAt" = NOW() - INTERVAL \'1 minute\' WHERE id = $1',
+      [attempt.draftId],
+    );
+    expect(
+      (
+        await t.inject({
+          method: 'POST',
+          url: '/api/ai-providers',
+          payload: {
+            name: 'expired',
+            kind: 'openai-subscription',
+            model: 'm',
+            subscriptionLoginId: attempt.draftId,
+          },
+        })
+      ).statusCode,
+    ).toBe(400);
+    const another = await draftLogin();
+    expect(
+      (
+        await t.inject({
+          method: 'DELETE',
+          url: `/api/subscription-logins/${another.draftId}`,
+        })
+      ).statusCode,
+    ).toBe(204);
+    expect(
+      (
+        await t.inject({
+          method: 'POST',
+          url: '/api/ai-providers',
+          payload: {
+            name: 'discarded',
+            kind: 'openai-subscription',
+            model: 'm',
+            subscriptionLoginId: another.draftId,
+          },
+        })
+      ).statusCode,
+    ).toBe(400);
+    for (const [cookie, status] of [
+      ['', 401],
+      [viewerCookie, 403],
+    ] as const) {
+      expect(
+        (
+          await t.inject({
+            method: 'POST',
+            url: '/api/subscription-logins',
+            cookie,
+            payload: { kind: 'openai-subscription' },
+          })
+        ).statusCode,
+      ).toBe(status);
+      expect(
+        (
+          await t.inject({
+            method: 'POST',
+            url: `/api/subscription-logins/${another.draftId}/complete`,
+            cookie,
+            payload: completion(another),
+          })
+        ).statusCode,
+      ).toBe(status);
+      expect(
+        (
+          await t.inject({
+            method: 'DELETE',
+            url: `/api/subscription-logins/${another.draftId}`,
+            cookie,
+          })
+        ).statusCode,
+      ).toBe(status);
+    }
+  });
+
   it.each(['openai-subscription', 'anthropic-subscription'])(
     'connects %s, verifies PKCE, encrypts credentials and prevents replay',
     async (kind) => {

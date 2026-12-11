@@ -23,6 +23,12 @@ const subscriptions = [
 
 test.beforeEach(async ({ context }, testInfo) => {
   const address = createHash('sha256').update(testInfo.title).digest();
+  await context.route('https://auth.openai.com/**', (route) =>
+    route.fulfill({ body: 'Mock sign-in' }),
+  );
+  await context.route('https://claude.ai/**', (route) =>
+    route.fulfill({ body: 'Mock sign-in' }),
+  );
   await context.setExtraHTTPHeaders({
     'x-forwarded-for': `192.0.${address[0]}.${address[1]}`,
   });
@@ -40,7 +46,7 @@ const finishConnection = async (
   code = 'browser-code',
 ) => {
   const href = await dialog
-    .getByRole('link', { name: `Open ${label} sign-in` })
+    .getByRole('link', { name: `Open ${label} sign-in again` })
     .getAttribute('href');
   const authorization = new URL(href!);
   expect(authorization.hostname).toBe(
@@ -57,7 +63,7 @@ const finishConnection = async (
         ? `http://localhost:1455/auth/callback?code=${code}&state=${state}`
         : `${code}#${state}`,
     );
-  await dialog.getByRole('button', { name: 'Finish connecting' }).click();
+  await dialog.getByRole('button', { name: 'Finish sign-in' }).click();
 };
 
 for (const { kind, label, modelLabel } of subscriptions) {
@@ -72,36 +78,53 @@ for (const { kind, label, modelLabel } of subscriptions) {
       .first()
       .click();
     const dialog = page.getByRole('dialog');
-    await dialog.getByLabel('Name', { exact: true }).fill(name);
     await dialog.getByLabel('Provider', { exact: true }).click();
+    await expect(
+      page.getByRole('option').filter({ hasText: /subscription/ }),
+    ).toHaveCount(0);
     await page
       .getByRole('option', {
-        name: `${label} subscription (experimental)`,
+        name: label === 'ChatGPT' ? 'OpenAI' : 'Anthropic',
         exact: true,
       })
       .click();
-    await dialog.getByLabel(modelLabel, { exact: true }).fill('browser-model');
-    for (const field of ['API key', 'Base URL', 'Input price', 'Output price'])
-      await expect(dialog.getByLabel(field, { exact: true })).toHaveCount(0);
-    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(dialog.getByLabel('API key', { exact: true })).toBeVisible();
     await expect(
-      dialog.getByText('Status: disconnected', { exact: true }),
+      dialog.getByText('or use an API key', { exact: true }),
     ).toBeVisible();
+    await dialog
+      .getByRole('button', { name: `Sign in with ${label}`, exact: true })
+      .click();
+    expect(await (await admin.get('/api/ai-providers')).json()).toEqual([]);
+    await expect(
+      dialog.getByRole('button', { name: 'Save', exact: true }),
+    ).toBeDisabled();
+    await finishConnection(dialog, label);
+    await expect(
+      dialog.getByText(`Connected with ${label} · subscriber@example.com`, {
+        exact: true,
+      }),
+    ).toBeVisible();
+    expect(await (await admin.get('/api/ai-providers')).json()).toEqual([]);
+    await dialog.getByLabel('Name', { exact: true }).fill(name);
+    await dialog.getByLabel(modelLabel, { exact: true }).fill('browser-model');
+    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
     const [provider] = await (await admin.get('/api/ai-providers')).json();
     expect(provider).toMatchObject({
       kind,
-      connectionStatus: 'disconnected',
+      connectionStatus: 'connected',
       hasApiKey: false,
+      model: 'browser-model',
     });
+    await openConnection(page, name);
     await dialog
-      .getByRole('button', { name: `Connect ${label}`, exact: true })
+      .getByRole('button', { name: `Reconnect ${label}`, exact: true })
       .click();
-    const link = dialog.getByRole('link', { name: `Open ${label} sign-in` });
-    await expect(link).toBeVisible();
+    const link = dialog.getByRole('link', {
+      name: `Open ${label} sign-in again`,
+    });
     const pendingUrl = await link.getAttribute('href');
-    await expect(
-      dialog.getByRole('button', { name: 'Finish connecting' }),
-    ).toBeDisabled();
     await page.reload();
     await openConnection(page, name);
     await expect(link).toHaveAttribute('href', pendingUrl!);
@@ -109,7 +132,7 @@ for (const { kind, label, modelLabel } of subscriptions) {
       .getByRole('button', { name: 'Cancel sign-in', exact: true })
       .click();
     await expect(
-      dialog.getByRole('button', { name: `Connect ${label}`, exact: true }),
+      dialog.getByRole('button', { name: `Reconnect ${label}`, exact: true }),
     ).toBeVisible();
     expect(
       await (
@@ -117,17 +140,14 @@ for (const { kind, label, modelLabel } of subscriptions) {
       ).json(),
     ).toBeNull();
     await dialog
-      .getByRole('button', { name: `Connect ${label}`, exact: true })
+      .getByRole('button', { name: `Reconnect ${label}`, exact: true })
       .click();
     await finishConnection(dialog, label);
     await expect(
-      dialog.getByText('Status: connected · subscriber@example.com', {
+      dialog.getByText(`Connected with ${label} · subscriber@example.com`, {
         exact: true,
       }),
     ).toBeVisible();
-    await expect(
-      dialog.getByLabel('Sign-in response', { exact: true }),
-    ).toHaveCount(0);
     const [stored] = (
       await query(
         'SELECT "subscriptionCredentials", "subscriptionPending" FROM ai_providers WHERE id = $1',
@@ -148,7 +168,7 @@ for (const { kind, label, modelLabel } of subscriptions) {
     );
     await openConnection(page, name);
     await expect(
-      dialog.getByText('Status: connected · subscriber@example.com', {
+      dialog.getByText(`Connected with ${label} · subscriber@example.com`, {
         exact: true,
       }),
     ).toBeVisible();
@@ -163,7 +183,7 @@ for (const { kind, label, modelLabel } of subscriptions) {
       ),
     ).toBeVisible();
     await expect(
-      dialog.getByText('Status: connected · subscriber@example.com', {
+      dialog.getByText(`Connected with ${label} · subscriber@example.com`, {
         exact: true,
       }),
     ).toBeVisible();
@@ -214,7 +234,10 @@ for (const { kind, label, modelLabel } of subscriptions) {
       .getByRole('button', { name: 'Disconnect account', exact: true })
       .click();
     await expect(
-      dialog.getByText('Status: disconnected', { exact: true }),
+      dialog.getByRole('button', {
+        name: `Sign in with ${label}`,
+        exact: true,
+      }),
     ).toBeVisible();
     expect(
       (
@@ -231,11 +254,67 @@ for (const { kind, label, modelLabel } of subscriptions) {
     await page.reload();
     await openConnection(page, name);
     await expect(
-      dialog.getByRole('button', { name: `Connect ${label}`, exact: true }),
+      dialog.getByRole('button', {
+        name: `Sign in with ${label}`,
+        exact: true,
+      }),
     ).toBeVisible();
     await expect(
       dialog.getByRole('button', { name: 'Disconnect account' }),
     ).toHaveCount(0);
+  });
+
+  test(`${label} can cancel before saving and use an API key without a phantom gateway`, async ({
+    page,
+    admin,
+  }) => {
+    await page.goto('/settings/ai-providers');
+    await page
+      .getByRole('button', { name: 'Add provider', exact: true })
+      .first()
+      .click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel('Provider', { exact: true }).click();
+    await page
+      .getByRole('option', {
+        name: label === 'ChatGPT' ? 'OpenAI' : 'Anthropic',
+        exact: true,
+      })
+      .click();
+    await dialog.getByLabel('Name', { exact: true }).fill('Preserved name');
+    await dialog.getByLabel('Model', { exact: true }).fill('preserved-model');
+    await dialog
+      .getByRole('button', { name: `Sign in with ${label}`, exact: true })
+      .click();
+    await expect(
+      dialog.getByRole('link', { name: `Open ${label} sign-in again` }),
+    ).toBeVisible();
+    await dialog
+      .getByRole('button', { name: 'Cancel sign-in', exact: true })
+      .click();
+    await expect(
+      dialog.getByRole('button', { name: 'Use an API key instead' }),
+    ).toBeEnabled();
+    await dialog
+      .getByRole('button', { name: 'Use an API key instead' })
+      .click();
+    await expect(dialog.getByLabel('Name', { exact: true })).toHaveValue(
+      'Preserved name',
+    );
+    await expect(dialog.getByLabel('Model', { exact: true })).toHaveValue(
+      'preserved-model',
+    );
+    expect(await (await admin.get('/api/ai-providers')).json()).toEqual([]);
+    await dialog.getByLabel('API key', { exact: true }).fill('api-secret');
+    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    const providers = await (await admin.get('/api/ai-providers')).json();
+    expect(providers).toHaveLength(1);
+    expect(providers[0]).toMatchObject({
+      name: 'Preserved name',
+      kind: label === 'ChatGPT' ? 'openai' : 'anthropic',
+      hasApiKey: true,
+    });
   });
 
   test(`${label} rejects mismatched sign-in responses and replaces expired attempts`, async ({
@@ -251,9 +330,11 @@ for (const { kind, label, modelLabel } of subscriptions) {
     await page.goto('/settings/ai-providers');
     const dialog = await openConnection(page, label);
     await dialog
-      .getByRole('button', { name: `Connect ${label}`, exact: true })
+      .getByRole('button', { name: `Sign in with ${label}`, exact: true })
       .click();
-    const link = dialog.getByRole('link', { name: `Open ${label} sign-in` });
+    const link = dialog.getByRole('link', {
+      name: `Open ${label} sign-in again`,
+    });
     await expect(link).toBeVisible();
     const firstUrl = await link.getAttribute('href');
     await dialog
@@ -263,27 +344,32 @@ for (const { kind, label, modelLabel } of subscriptions) {
           ? 'http://localhost:1455/auth/callback?code=browser-code&state=wrong'
           : 'browser-code#wrong',
       );
-    await dialog.getByRole('button', { name: 'Finish connecting' }).click();
+    await dialog.getByRole('button', { name: 'Finish sign-in' }).click();
     await expect(
       page.getByText(/The sign-in response does not match this login attempt/),
     ).toBeVisible();
     await expect(
-      dialog.getByText('Status: disconnected', { exact: true }),
-    ).toBeVisible();
+      dialog.getByText(`Connected with ${label} · subscriber@example.com`, {
+        exact: true,
+      }),
+    ).toHaveCount(0);
     await page.clock.fastForward(11 * 60_000);
     await expect(
-      dialog.getByRole('button', { name: `Connect ${label}`, exact: true }),
+      dialog.getByRole('button', {
+        name: `Sign in with ${label}`,
+        exact: true,
+      }),
     ).toBeVisible();
     await expect(link).toHaveCount(0);
     await page.clock.setFixedTime(new Date());
     await dialog
-      .getByRole('button', { name: `Connect ${label}`, exact: true })
+      .getByRole('button', { name: `Sign in with ${label}`, exact: true })
       .click();
     await expect(link).toBeVisible();
     expect(await link.getAttribute('href')).not.toBe(firstUrl);
     await finishConnection(dialog, label);
     await expect(
-      dialog.getByText('Status: connected · subscriber@example.com', {
+      dialog.getByText(`Connected with ${label} · subscriber@example.com`, {
         exact: true,
       }),
     ).toBeVisible();

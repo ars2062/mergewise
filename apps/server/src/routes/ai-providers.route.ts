@@ -1,5 +1,7 @@
 import {
+  aiProviderFamily,
   createAiProviderBodySchema,
+  isSubscriptionProvider,
   updateAiProviderBodySchema,
 } from '@mergewise/shared';
 import type { FastifyInstance } from 'fastify';
@@ -7,11 +9,13 @@ import type { DataSource } from 'typeorm';
 import { z } from 'zod';
 
 import {
+  consumeSubscriptionDraft,
   createLanguageModel,
+  SubscriptionAuthError,
   testLanguageModel,
   toAiProviderDto,
 } from '../ai/index.js';
-import { requireRole } from '../auth/index.js';
+import { currentUser, requireRole } from '../auth/index.js';
 import { isUniqueViolation } from '../db/db.util.js';
 import { AiProvider } from '../db/entities/ai-provider.entity.js';
 
@@ -48,9 +52,28 @@ export const aiProvidersRoute = async (
   app.post('/api/ai-providers', admin, async (request, reply) => {
     const body = createAiProviderBodySchema.parse(request.body);
     try {
-      const provider = await providers.save(providers.create(body));
+      const { subscriptionLoginId, ...settings } = body;
+      const provider = await options.dataSource.transaction(async (manager) => {
+        const credentials = subscriptionLoginId
+          ? await consumeSubscriptionDraft(
+              manager,
+              subscriptionLoginId,
+              currentUser(request).id,
+              settings.kind,
+            )
+          : {};
+        return manager
+          .getRepository(AiProvider)
+          .save(
+            manager
+              .getRepository(AiProvider)
+              .create({ ...settings, ...credentials }),
+          );
+      });
       return reply.code(201).send(toAiProviderDto(provider));
     } catch (error) {
+      if (error instanceof SubscriptionAuthError)
+        return reply.code(error.statusCode).send({ message: error.message });
       if (!isUniqueViolation(error)) throw error;
       return reply.code(409).send(NAME_TAKEN);
     }
@@ -59,17 +82,60 @@ export const aiProvidersRoute = async (
   app.patch('/api/ai-providers/:id', admin, async (request, reply) => {
     const { id } = paramsSchema.parse(request.params);
     const body = updateAiProviderBodySchema.parse(request.body);
-    const provider = await providers.findOneBy({ id });
-    if (!provider) return reply.code(404).send(NOT_FOUND);
-    const merged = createAiProviderBodySchema.safeParse({
-      ...provider,
-      ...body,
-    });
-    if (!merged.success) throw merged.error;
     try {
-      if (Object.keys(body).length) await providers.update(id, body);
-      return toAiProviderDto(await providers.findOneByOrFail({ id }));
+      const provider = await options.dataSource.transaction(async (manager) => {
+        const repo = manager.getRepository(AiProvider);
+        const existing = await repo.findOne({
+          where: { id },
+          lock: { mode: 'pessimistic_write' },
+        });
+        if (!existing) return null;
+        const { subscriptionLoginId, ...settings } = body;
+        const kind = settings.kind ?? existing.kind;
+        if (aiProviderFamily(kind) !== aiProviderFamily(existing.kind))
+          throw new SubscriptionAuthError(
+            'Create a separate connection for a different provider.',
+          );
+        const isSwitching = kind !== existing.kind;
+        const cleared = isSwitching
+          ? {
+              apiKey: null,
+              baseUrl: null,
+              region: null,
+              inputPricePerMillion: null,
+              outputPricePerMillion: null,
+              subscriptionCredentials: null,
+              subscriptionPending: null,
+              accountLabel: null,
+              connectionStatus: 'disconnected' as const,
+            }
+          : {};
+        if (isSwitching && isSubscriptionProvider(kind) && !subscriptionLoginId)
+          throw new SubscriptionAuthError(
+            'Complete OAuth sign-in before switching to a subscription.',
+          );
+        const merged = createAiProviderBodySchema.parse({
+          ...existing,
+          ...cleared,
+          ...settings,
+          subscriptionLoginId,
+        });
+        const { subscriptionLoginId: _loginId, ...validated } = merged;
+        const credentials = subscriptionLoginId
+          ? await consumeSubscriptionDraft(
+              manager,
+              subscriptionLoginId,
+              currentUser(request).id,
+              kind,
+            )
+          : {};
+        return repo.save(repo.merge(existing, cleared, validated, credentials));
+      });
+      if (!provider) return reply.code(404).send(NOT_FOUND);
+      return toAiProviderDto(provider);
     } catch (error) {
+      if (error instanceof SubscriptionAuthError)
+        return reply.code(error.statusCode).send({ message: error.message });
       if (!isUniqueViolation(error)) throw error;
       return reply.code(409).send(NAME_TAKEN);
     }

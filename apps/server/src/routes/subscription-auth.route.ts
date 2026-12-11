@@ -1,5 +1,6 @@
 import {
   completeSubscriptionLoginBodySchema,
+  startSubscriptionDraftBodySchema,
   subscriptionAttemptBodySchema,
 } from '@mergewise/shared';
 import type { FastifyInstance } from 'fastify';
@@ -8,9 +9,12 @@ import { z } from 'zod';
 
 import {
   cancelSubscriptionLogin,
+  completeSubscriptionDraft,
   completeSubscriptionLogin,
+  discardSubscriptionDraft,
   disconnectSubscription,
   inspectSubscriptionLogin,
+  startSubscriptionDraft,
   startSubscriptionLogin,
   SubscriptionAuthError,
   toAiProviderDto,
@@ -42,6 +46,30 @@ export const subscriptionAuthRoute = async (
         .code(400)
         .send({ message: 'Invalid subscription sign-in request' });
     return reply.code(500).send({ message: 'Subscription sign-in failed' });
+  });
+  app.post(
+    '/api/subscription-logins',
+    { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } },
+    async (request) => {
+      const { kind } = startSubscriptionDraftBodySchema.parse(request.body);
+      return startSubscriptionDraft(dataSource, kind, currentUser(request).id);
+    },
+  );
+  app.post('/api/subscription-logins/:id/complete', async (request) => {
+    const { id } = paramsSchema.parse(request.params);
+    const body = completeSubscriptionLoginBodySchema.parse(request.body);
+    return completeSubscriptionDraft(
+      dataSource,
+      id,
+      currentUser(request).id,
+      body.attemptId,
+      body.response,
+    );
+  });
+  app.delete('/api/subscription-logins/:id', async (request, reply) => {
+    const { id } = paramsSchema.parse(request.params);
+    await discardSubscriptionDraft(dataSource, id, currentUser(request).id);
+    return reply.code(204).send();
   });
   app.post(
     '/api/ai-providers/:id/subscription/login',
