@@ -1,5 +1,13 @@
 # @mergewise/web
 
+## 0.2.1
+
+### Patch Changes
+
+- 6956566: Unify subscription OAuth and API keys under OpenAI and Anthropic in the provider form. Allow browser sign-in before saving, attach temporary authorization on Save, and preserve project assignments when switching authentication.
+- Updated dependencies [6956566]
+  - @mergewise/shared@0.2.1
+
 ## 0.2.0
 
 ### Minor Changes
