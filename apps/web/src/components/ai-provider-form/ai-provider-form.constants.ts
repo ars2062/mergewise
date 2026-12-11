@@ -1,4 +1,4 @@
-import type { AiProviderKind } from '@mergewise/shared';
+import { type AiProviderKind, isSubscriptionProvider } from '@mergewise/shared';
 
 type KindInfo = {
   label: string;
@@ -17,13 +17,13 @@ export const AI_PROVIDER_KIND_INFO: Record<AiProviderKind, KindInfo> = {
     isBaseUrlShown: true,
   },
   'openai-subscription': {
-    label: 'ChatGPT subscription (experimental)',
+    label: 'OpenAI',
     modelLabel: 'Codex model',
     modelPlaceholder: 'Enter a model available to your Codex subscription',
     isBaseUrlShown: false,
   },
   'anthropic-subscription': {
-    label: 'Claude subscription (experimental)',
+    label: 'Anthropic',
     modelLabel: 'Claude model',
     modelPlaceholder: 'Enter a model available to your Claude subscription',
     isBaseUrlShown: false,
@@ -63,6 +63,6 @@ export const AI_PROVIDER_KIND_INFO: Record<AiProviderKind, KindInfo> = {
   },
 };
 
-export const AI_PROVIDER_KIND_OPTIONS = Object.entries(
-  AI_PROVIDER_KIND_INFO,
-).map(([value, info]) => ({ value, label: info.label }));
+export const AI_PROVIDER_KIND_OPTIONS = Object.entries(AI_PROVIDER_KIND_INFO)
+  .filter(([kind]) => !isSubscriptionProvider(kind as AiProviderKind))
+  .map(([value, info]) => ({ value, label: info.label }));

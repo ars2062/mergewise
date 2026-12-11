@@ -3,6 +3,9 @@ import type {
   AiProviderTestResultDto,
   CompleteSubscriptionLoginBody,
   CreateAiProviderBody,
+  StartSubscriptionDraftBody,
+  SubscriptionDraftDto,
+  SubscriptionDraftStartDto,
   SubscriptionLoginDto,
   UpdateAiProviderBody,
 } from '@mergewise/shared';
@@ -57,6 +60,7 @@ const subscriptionLoginKey = (id: string) => [...AI_PROVIDERS_KEY, id, 'login'];
 export const useSubscriptionLoginQuery = (id: string) =>
   useQuery({
     queryKey: subscriptionLoginKey(id),
+    enabled: !!id,
     queryFn: () =>
       api<SubscriptionLoginDto | null>(
         `/ai-providers/${id}/subscription/login`,
@@ -103,4 +107,31 @@ export const useDisconnectSubscriptionMutation = (id: string) =>
         method: 'POST',
       }),
     onSuccess: useInvalidateAiProviders(),
+  });
+
+export const useStartSubscriptionDraftMutation = () =>
+  useMutation({
+    mutationFn: (body: StartSubscriptionDraftBody) =>
+      api<SubscriptionDraftStartDto>('/subscription-logins', {
+        method: 'POST',
+        body,
+      }),
+  });
+
+export const useCompleteSubscriptionDraftMutation = () =>
+  useMutation({
+    mutationFn: ({
+      id,
+      ...body
+    }: CompleteSubscriptionLoginBody & { id: string }) =>
+      api<SubscriptionDraftDto>(`/subscription-logins/${id}/complete`, {
+        method: 'POST',
+        body,
+      }),
+  });
+
+export const useDiscardSubscriptionDraftMutation = () =>
+  useMutation({
+    mutationFn: (id: string) =>
+      api<void>(`/subscription-logins/${id}`, { method: 'DELETE' }),
   });
