@@ -3,6 +3,7 @@ name: Release
 on:
   push:
     branches: [main]
+  workflow_dispatch:
 
 concurrency:
   group: release
@@ -12,17 +13,49 @@ permissions:
   contents: read
 
 jobs:
-  version:
-    name: Version or publish
+  release-please:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      issues: write
       pull-requests: write
-      id-token: write
+      actions: write
     outputs:
-      server-version: ${{ steps.server.outputs.version }}
+      app-created: ${{ steps.release.outputs.release_created }}
+      app-version: ${{ steps.release.outputs.version }}
+      app-tag: ${{ steps.release.outputs.tag_name }}
+      sdk-created: ${{ steps.release.outputs['packages/plugin-sdk--release_created'] }}
+      sdk-tag: ${{ steps.release.outputs['packages/plugin-sdk--tag_name'] }}
+    steps:
+      - id: release
+        uses: googleapis/release-please-action@v4
+        with:
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+      - name: Start CI for release PRs
+        if: steps.release.outputs.prs_created == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_PRS: ${{ steps.release.outputs.prs }}
+        run: |
+          jq -r '.[].headBranchName' <<< "$RELEASE_PRS" | while IFS= read -r branch; do
+            gh workflow run ci.yml --ref "$branch"
+          done
+
+  sdk:
+    name: Publish plugin SDK
+    needs: release-please
+    if: needs.release-please.outputs.sdk-created == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.release-please.outputs.sdk-tag }}
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -30,45 +63,23 @@ jobs:
           cache: pnpm
           registry-url: https://registry.npmjs.org
       - run: pnpm install --frozen-lockfile
-      - id: before
-        name: Server tag before release
-        run: |
-          version=$(jq -r .version apps/server/package.json)
-          if git ls-remote --exit-code --tags origin "refs/tags/@mergewise/server@$version" > /dev/null; then
-            echo "tagged=true" >> "$GITHUB_OUTPUT"
-          fi
-      - id: changesets
-        uses: changesets/action@v2
-        with:
-          version-script: pnpm changeset version
-          publish-script: pnpm release
-          pr-title: 'chore: version packages'
-          commit-message: 'chore: version packages'
+      - run: pnpm --filter @mergewise/plugin-sdk build
+      - run: pnpm --filter @mergewise/plugin-sdk publish --access public --no-git-checks
         env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-      - id: server
-        name: Server release
-        if: steps.changesets.outputs.has-changesets == 'false' && steps.before.outputs.tagged != 'true'
-        run: |
-          version=$(jq -r .version apps/server/package.json)
-          if git ls-remote --exit-code --tags origin "refs/tags/@mergewise/server@$version" > /dev/null; then
-            echo "version=$version" >> "$GITHUB_OUTPUT"
-          fi
 
   app:
     name: Image and chart
-    needs: version
-    if: needs.version.outputs.server-version != ''
+    needs: release-please
+    if: needs.release-please.outputs.app-created == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
     steps:
       - uses: actions/checkout@v4
-      - id: app
-        name: App version
-        run: echo "version=${{ needs.version.outputs.server-version }}" >> "$GITHUB_OUTPUT"
+        with:
+          ref: ${{ needs.release-please.outputs.app-tag }}
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
@@ -82,18 +93,18 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           tags: |
-            ghcr.io/${{ github.repository }}:${{ steps.app.outputs.version }}
+            ghcr.io/${{ github.repository }}:${{ needs.release-please.outputs.app-version }}
             ghcr.io/${{ github.repository }}:latest
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-            org.opencontainers.image.version=${{ steps.app.outputs.version }}
+            org.opencontainers.image.version=${{ needs.release-please.outputs.app-version }}
             org.opencontainers.image.licenses=MIT
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - uses: azure/setup-helm@v4
       - name: Publish chart
         run: |
-          version=${{ steps.app.outputs.version }}
+          version=${{ needs.release-please.outputs.app-version }}
           helm package deploy/helm/mergewise --version "$version" --app-version "$version" --destination dist
           echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io --username "${{ github.actor }}" --password-stdin
           helm push "dist/mergewise-$version.tgz" "oci://ghcr.io/${{ github.repository_owner }}/charts"

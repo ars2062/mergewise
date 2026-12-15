@@ -19,8 +19,6 @@
     "docs:dev": "vitepress dev docs",
     "docs:build": "vitepress build docs",
     "docs:preview": "vitepress preview docs",
-    "changeset": "changeset",
-    "release": "pnpm --filter @mergewise/plugin-sdk build && changeset publish",
     "test:browser": "pnpm --filter @mergewise/server test:browser"
   },
   "lint-staged": {
@@ -31,7 +29,6 @@
     "*.{json,md,yml,yaml,css,html}": "prettier --write"
   },
   "devDependencies": {
-    "@changesets/cli": "^3.1.0",
     "@eslint/js": "^10.0.1",
     "@types/node": "^24.19.4",
     "eslint": "^10.16.0",

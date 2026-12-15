@@ -40,12 +40,14 @@ Open <http://localhost:5173>. The web app proxies `/api` to the server.
 1. Branch from `main`: `<type>/<name>`, e.g. `feat/github-adapter`, `fix/webhook-token`.
 2. Follow the [conventions](docs/conventions/): file names, component shape, how routes, jobs and prompts are written. Tests come with behaviour changes: route tests use `createTestApp()`, job tests a scripted model and a fake GitLab.
 3. Commit as `<type>(<scope>): <subject>`, one scope per commit (`server`, `web`, `shared`, `plugin-sdk`; no scope for root files). The commit hook checks the format. See [git.md](docs/conventions/git.md).
-4. If the change is user-facing, add a changeset: `pnpm changeset`. It asks which packages changed and how (patch, minor, major) and writes a short note that ends up in the release notes.
+4. Use a conventional PR title (`fix:`, `feat:`, or `feat!:` for breaking changes). Release Please uses the squash commit to generate the version bump and release notes; no changeset file is needed.
 5. Open a pull request. CI runs lint, typecheck, tests, the build and the docs build.
 
 ## Releases
 
-Merging changesets into `main` opens a "Version packages" pull request. Merging that one tags the release, publishes the plugin SDK to npm, pushes the multi-arch image to GHCR, publishes the Helm chart and deploys the docs.
+[Release Please](https://github.com/googleapis/release-please) opens or updates a release PR from conventional commits on `main`. Merging it creates GitHub releases and tags, publishes the plugin SDK to npm when its version changes, and pushes the multi-arch app image and Helm chart when the app version changes. Server, web and shared packages share the app version; the SDK remains independent. Docs deploy separately on changes to `docs/` or default prompts.
+
+Configuration lives in `release-please-config.json` and `.release-please-manifest.json`. Do not bump versions or create release tags manually. Release PR CI is explicitly dispatched so required checks also run with the built-in `GITHUB_TOKEN`.
 
 ## Changing a convention
 

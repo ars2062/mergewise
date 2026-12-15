@@ -3,5 +3,5 @@
 ## How it was tested
 
 - [ ] Tests added or updated
-- [ ] `pnpm changeset` added for user-facing changes
+- [ ] Conventional PR title describes the change (`feat`, `fix`, or `!` for breaking changes)
 - [ ] Docs updated (`docs/`) if behaviour or settings changed
