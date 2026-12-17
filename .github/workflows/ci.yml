@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:17-alpine
+        image: pgvector/pgvector:pg17
         env:
           POSTGRES_USER: mergewise
           POSTGRES_PASSWORD: mergewise
@@ -44,6 +44,8 @@ jobs:
       - run: pnpm exec prettier --check .
       - run: pnpm build
       - run: pnpm typecheck
+      - name: Require pgvector for the knowledge integration tests
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE EXTENSION IF NOT EXISTS vector'
       - run: pnpm test
       - run: pnpm --filter @mergewise/server exec playwright install --with-deps chromium
       - run: pnpm test:browser
@@ -63,18 +65,32 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: azure/setup-helm@v4
-      - run: helm lint deploy/helm/mergewise --set existingSecret=ci
-      - run: helm template ci deploy/helm/mergewise --set existingSecret=ci --set ingress.enabled=true > /dev/null
+      - run: bash deploy/test-chart.sh
+      - name: Validate optional memory stack
+        run: SECRET_KEY=placeholder docker compose -f docker-compose.yml -f docker-compose.memory.yml config -q
 
   image:
-    name: Docker image
-    runs-on: ubuntu-latest
+    name: Docker image (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
       - uses: docker/build-push-action@v6
         with:
           context: .
+          platforms: linux/${{ matrix.arch }}
+          load: true
+          tags: mergewise:ci
           push: false
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.arch }}
+      - name: Exercise native parser in the runtime image
+        run: docker run --rm mergewise:ci node -e "const {parse, Lang} = require('@ast-grep/napi'); parse(Lang.TypeScript, 'const n = 1')"
