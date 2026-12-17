@@ -281,11 +281,29 @@ export const ProjectMemory = (props: {
         onChange={(event) => toggle(event.currentTarget.checked)}
         disabled={!canEdit || updateProject.isPending}
       />
+      {(memoryEnabled || semanticEnabled) && (
+        <Text size="sm" c="dimmed">
+          Experimental search may miss relevant results. The embedding provider
+          receives approved decisions and search queries, plus file paths and
+          source excerpts if indexing is enabled. Provider charges may apply.
+          Secret masking can miss sensitive data. Use a trusted endpoint.
+          {!memoryEnabled &&
+            semanticEnabled &&
+            ' Enabling memory resumes your saved search and indexing settings.'}
+        </Text>
+      )}
       {memoryEnabled && (
         <Paper withBorder p="md">
           <Stack gap="sm">
             <Switch
-              label="Semantic search"
+              label={
+                <>
+                  Semantic search{' '}
+                  <Badge color="orange" size="sm">
+                    Experimental
+                  </Badge>
+                </>
+              }
               description="Send approved decisions and review search queries to the configured embedding service."
               checked={semanticEnabled}
               disabled={busy || (!semanticEnabled && !sync?.available)}
@@ -303,7 +321,14 @@ export const ProjectMemory = (props: {
               </Text>
             )}
             <Switch
-              label="Index default branch code and documentation"
+              label={
+                <>
+                  Index default branch code and documentation{' '}
+                  <Badge color="orange" size="sm">
+                    Experimental
+                  </Badge>
+                </>
+              }
               description="Send eligible source files to the embedding service and store excerpts in PostgreSQL. Turning this off removes indexed code."
               checked={indexCode}
               disabled={
