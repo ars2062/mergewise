@@ -67,7 +67,15 @@ jobs:
       - uses: azure/setup-helm@v4
       - run: bash deploy/test-chart.sh
       - name: Validate optional memory stack
-        run: SECRET_KEY=placeholder docker compose -f docker-compose.yml -f docker-compose.memory.yml config -q
+        env:
+          SECRET_KEY: placeholder
+          COMPOSE_FILE: docker-compose.yml:docker-compose.memory.yml
+        run: |
+          docker compose config -q
+          trap 'docker compose down -v' EXIT
+          docker compose up -d --wait db
+          docker compose run --rm --no-deps enable-vector
+          docker compose exec -T db psql -U mergewise -v ON_ERROR_STOP=1 -c 'SELECT ARRAY[1,0]::real[]::vector'
 
   image:
     name: Docker image (${{ matrix.arch }})
