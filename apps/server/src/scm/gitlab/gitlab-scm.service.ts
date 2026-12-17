@@ -165,7 +165,7 @@ export class GitlabScm implements ScmProvider {
     return (response.status === 204 ? undefined : await response.json()) as T;
   }
 
-  private async paginate<T>(path: string, query: Query = {}) {
+  private async paginate<T>(path: string, query: Query = {}, strict = false) {
     const items: T[] = [];
     let page: string | null = '1';
     for (let count = 0; page && count < MAX_PAGES; count++) {
@@ -175,6 +175,7 @@ export class GitlabScm implements ScmProvider {
       items.push(...((await response.json()) as T[]));
       page = response.headers.get('x-next-page') || null;
     }
+    if (strict && page) throw new Error('Repository exceeds tree page limit');
     return items;
   }
 
@@ -321,6 +322,28 @@ export class GitlabScm implements ScmProvider {
       if (error instanceof ScmError && error.status === 404) return null;
       throw error;
     }
+  }
+
+  async knowledgeTree(
+    projectId: string,
+    branch: string,
+    previous?: string | null,
+  ) {
+    const base = this.project(projectId) + '/repository';
+    const { commit } = await this.request<{ commit: { id: string } }>(
+      base + '/branches/' + encodeURIComponent(branch),
+    );
+    if (commit.id === previous) return null;
+    const entries = await this.paginate<{
+      path: string;
+      type: string;
+      id: string;
+      mode: string;
+    }>(base + '/tree', { recursive: true, ref: commit.id }, true);
+    return {
+      sha: commit.id,
+      files: entries.filter((e) => e.type === 'blob' && e.mode !== '120000'),
+    };
   }
 
   async listFiles(projectId: string, path: string, ref: string) {

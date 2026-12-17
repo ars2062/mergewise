@@ -1,6 +1,7 @@
 import type {
   CreateMemoryBody,
   DeleteMemoryBody,
+  KnowledgeStatusDto,
   MemoryActionBody,
   MemoryDto,
   MemoryListDto,
@@ -72,3 +73,27 @@ export const useDeleteMemoryMutation = (projectId: string) =>
       }),
     onSuccess: useInvalidateMemory(projectId),
   });
+
+export const useKnowledgeQuery = (id: string, enabled: boolean) =>
+  useQuery({
+    queryKey: ['knowledge', id],
+    queryFn: () => api<KnowledgeStatusDto>('/projects/' + id + '/knowledge'),
+    refetchInterval: enabled ? 15000 : false,
+  });
+export const useKnowledgeMutation = (id: string) => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (action: 'delete' | 'rebuild') =>
+      api('/projects/' + id + '/knowledge', {
+        method: 'POST',
+        body: { action },
+      }),
+    onSuccess: async () => {
+      await Promise.all(
+        ['knowledge', 'projects'].map((name) =>
+          client.invalidateQueries({ queryKey: [name] }),
+        ),
+      );
+    },
+  });
+};

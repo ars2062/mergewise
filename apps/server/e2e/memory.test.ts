@@ -361,3 +361,52 @@ test('dismissed findings become manually explained memories with verified proven
     page.getByRole('link', { name: 'Source review · abcdef12', exact: true }),
   ).toHaveAttribute('href', `/reviews/${reviewId}`);
 });
+
+test('semantic search and source indexing need separate consent and can be cleared', async ({
+  page,
+  admin,
+}) => {
+  const project = await createProject(admin);
+  const url = '/api/projects/' + project.id;
+  await admin.patch(url, {
+    headers: csrf,
+    data: { config: { memoryEnabled: true } },
+  });
+  await page.route('**' + url + '/knowledge', async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    await route.fulfill({
+      json: {
+        available: true,
+        done: 0,
+        total: 0,
+        files: 0,
+        synced: null,
+        error: null,
+      },
+    });
+  });
+  await openMemory(page, project.id);
+  await expect(page.getByText('Experimental', { exact: true })).toHaveCount(2);
+  await expect(page.getByText(/Provider charges may apply/)).toBeVisible();
+  const semantic = page.getByRole('switch', { name: /^Semantic search/ });
+  const source = page.getByRole('switch', { name: /^Index default branch/ });
+  await expect(semantic).not.toBeChecked();
+  await expect(source).toBeDisabled();
+  await semantic.click();
+  await expect(source).toBeEnabled();
+  await expect(source).not.toBeChecked();
+  await source.click();
+  await expect(source).toBeChecked();
+  await page.getByRole('button', { name: 'Delete index', exact: true }).click();
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Delete', exact: true })
+    .click();
+  await expect(semantic).not.toBeChecked();
+  await expect(source).not.toBeChecked();
+  expect((await (await admin.get(url)).json()).config).toMatchObject({
+    memoryEnabled: true,
+    semanticEnabled: false,
+    indexCode: false,
+  });
+});

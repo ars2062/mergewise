@@ -98,9 +98,12 @@ export const startJobRun = async (
       await steps.save(
         records.map((record) => ({
           ...record,
-          ...(['search_memory', 'read_memory', 'propose_memory'].includes(
-            record.toolName ?? '',
-          )
+          ...([
+            'search_project_knowledge',
+            'search_memory',
+            'read_memory',
+            'propose_memory',
+          ].includes(record.toolName ?? '')
             ? {
                 input: redactMemoryTrace(record.input),
                 output: redactMemoryTrace(record.output),

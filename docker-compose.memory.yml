@@ -1,0 +1,59 @@
+# Optional override for a fresh local install. Uses its own PostgreSQL volume.
+services:
+  db:
+    ports: !reset []
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'mergewise']
+    image: pgvector/pgvector:pg17
+    volumes:
+      - memory-db:/var/lib/postgresql/data
+  enable-vector:
+    image: pgvector/pgvector:pg17
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: mergewise
+    command:
+      [
+        'psql',
+        '-h',
+        'db',
+        '-U',
+        'mergewise',
+        '-d',
+        'mergewise',
+        '-v',
+        'ON_ERROR_STOP=1',
+        '-c',
+        'CREATE EXTENSION IF NOT EXISTS vector',
+      ]
+  ollama:
+    image: ollama/ollama:latest
+    volumes:
+      - models:/root/.ollama
+    healthcheck:
+      test: ['CMD', 'ollama', 'list']
+      interval: 5s
+      retries: 30
+  pull-model:
+    image: ollama/ollama:latest
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    command: ['pull', 'nomic-embed-text']
+    depends_on:
+      ollama:
+        condition: service_healthy
+  app:
+    environment:
+      EMBEDDING_URL: http://ollama:11434/v1/embeddings
+      EMBEDDING_MODEL: nomic-embed-text
+      EMBEDDING_API_KEY: ''
+    depends_on:
+      enable-vector:
+        condition: service_completed_successfully
+      pull-model:
+        condition: service_completed_successfully
+volumes:
+  memory-db:
+  models:

@@ -51,3 +51,15 @@ export type MemoryRevisionDto = MemoryContent & {
 };
 
 export type MemoryListDto = { items: MemoryDto[]; total: number };
+
+export type KnowledgeStatusDto = {
+  available: boolean;
+  files: number;
+  done: number;
+  total: number;
+  synced: string | null;
+  error: string | null;
+};
+export const knowledgeActionSchema = z.object({
+  action: z.enum(['rebuild', 'delete']),
+});

@@ -55,6 +55,20 @@ spec:
             - name: PUBLIC_URL
               value: {{ . | quote }}
             {{- end }}
+            {{- $embedding := .Values.embeddings | default dict }}
+            {{- if $embedding.enabled }}
+            - name: EMBEDDING_URL
+              value: {{ required "Set embeddings.url when embeddings are enabled" $embedding.url | quote }}
+            - name: EMBEDDING_MODEL
+              value: {{ required "Set embeddings.model when embeddings are enabled" $embedding.model | quote }}
+            {{- with $embedding.existingSecret }}
+            - name: EMBEDDING_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ . | quote }}
+                  key: {{ required "Set embeddings.secretKey" $embedding.secretKey | quote }}
+            {{- end }}
+            {{- end }}
             {{- with .Values.env }}
             {{- toYaml . | nindent 12 }}
             {{- end }}

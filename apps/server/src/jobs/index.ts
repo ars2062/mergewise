@@ -9,6 +9,7 @@ import type {
   ThreadReplyJob,
 } from './job.type.js';
 import type { JobDeps } from './job-run.util.js';
+import { registerKnowledgeWorker } from './knowledge.job.js';
 import { runMrAutofillJob } from './mr-autofill.job.js';
 import { runReviewJob } from './review.job.js';
 import { runThreadReplyJob } from './thread-reply.job.js';
@@ -46,6 +47,7 @@ const CONCURRENCY: Record<JobName, number> = {
  * Starts a worker for every queue in this process.
  */
 export const registerWorkers = async (boss: PgBoss, deps: JobDeps) => {
+  await registerKnowledgeWorker(boss, deps);
   for (const name of Object.keys(HANDLERS) as JobName[]) {
     const handler = HANDLERS[name] as (
       deps: JobDeps,

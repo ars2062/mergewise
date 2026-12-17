@@ -20,6 +20,8 @@ import { useState } from 'react';
 import {
   useCreateMemoryMutation,
   useDeleteMemoryMutation,
+  useKnowledgeMutation,
+  useKnowledgeQuery,
   useMemoryActionMutation,
   useMemoryQuery,
   useMemoryRevisionsQuery,
@@ -240,6 +242,31 @@ export const ProjectMemory = (props: {
     setIsCreating(false);
     changeStatus('active');
   };
+  const { semanticEnabled, indexCode, memoryEnabled } = project.config;
+  const { data: sync } = useKnowledgeQuery(
+    project.id,
+    memoryEnabled && semanticEnabled,
+  );
+  const index = useKnowledgeMutation(project.id);
+  const busy = !canEdit || updateProject.isPending || index.isPending;
+  const reset = (action: 'delete' | 'rebuild') =>
+    modals.openConfirmModal({
+      title:
+        action === 'delete'
+          ? 'Delete index and disable semantic search?'
+          : 'Rebuild index?',
+      children: (
+        <Text>
+          The current index will be removed. Saved decisions and review traces
+          are preserved.
+        </Text>
+      ),
+      labels: {
+        confirm: action === 'delete' ? 'Delete' : 'Rebuild',
+        cancel: 'Cancel',
+      },
+      onConfirm: () => index.mutate(action),
+    });
   const toggle = (isEnabled: boolean) =>
     updateProject.mutate({
       id: project.id,
@@ -254,6 +281,103 @@ export const ProjectMemory = (props: {
         onChange={(event) => toggle(event.currentTarget.checked)}
         disabled={!canEdit || updateProject.isPending}
       />
+      {(memoryEnabled || semanticEnabled) && (
+        <Text size="sm" c="dimmed">
+          Experimental search may miss relevant results. The embedding provider
+          receives approved decisions and search queries, plus file paths and
+          source excerpts if indexing is enabled. Provider charges may apply.
+          Secret masking can miss sensitive data. Use a trusted endpoint.
+          {!memoryEnabled &&
+            semanticEnabled &&
+            ' Enabling memory resumes your saved search and indexing settings.'}
+        </Text>
+      )}
+      {memoryEnabled && (
+        <Paper withBorder p="md">
+          <Stack gap="sm">
+            <Switch
+              label={
+                <>
+                  Semantic search{' '}
+                  <Badge color="orange" size="sm">
+                    Experimental
+                  </Badge>
+                </>
+              }
+              description="Send approved decisions and review search queries to the configured embedding service."
+              checked={semanticEnabled}
+              disabled={busy || (!semanticEnabled && !sync?.available)}
+              onChange={(event) =>
+                updateProject.mutate({
+                  id: project.id,
+                  config: { semanticEnabled: event.currentTarget.checked },
+                })
+              }
+            />
+            {sync && !sync.available && (
+              <Text size="sm">
+                Configure an embedding endpoint, model and pgvector to enable
+                semantic search.
+              </Text>
+            )}
+            <Switch
+              label={
+                <>
+                  Index default branch code and documentation{' '}
+                  <Badge color="orange" size="sm">
+                    Experimental
+                  </Badge>
+                </>
+              }
+              description="Send eligible source files to the embedding service and store excerpts in PostgreSQL. Turning this off removes indexed code."
+              checked={indexCode}
+              disabled={
+                busy || (!indexCode && (!semanticEnabled || !sync?.available))
+              }
+              onChange={(event) =>
+                updateProject.mutate({
+                  id: project.id,
+                  config: { indexCode: event.currentTarget.checked },
+                })
+              }
+            />
+            {sync && (
+              <Text size="sm">
+                {sync.files} files indexed · {sync.done}/{sync.total} paths
+                checked ·{' '}
+                {sync.synced
+                  ? 'Last sync ' + formatDateTime(sync.synced)
+                  : 'No completed sync'}
+                {semanticEnabled ? ' · Checks every five minutes' : ''}
+              </Text>
+            )}
+            {sync?.error && (
+              <Text c="red" size="sm">
+                {sync.error}
+              </Text>
+            )}
+            {canEdit && (
+              <Group>
+                <Button
+                  variant="light"
+                  disabled={busy || !semanticEnabled || !sync?.available}
+                  onClick={() => reset('rebuild')}
+                >
+                  Rebuild index
+                </Button>
+                <Button
+                  variant="subtle"
+                  color="red"
+                  disabled={busy}
+                  onClick={() => reset('delete')}
+                >
+                  Delete index
+                </Button>
+              </Group>
+            )}
+          </Stack>
+        </Paper>
+      )}
       <Text size="sm" c="dimmed">
         Approve specific lessons supported by human feedback or explicit
         decisions. Current code and repository conventions take precedence.
