@@ -1,6 +1,9 @@
 # Optional override for a fresh local install. Uses its own PostgreSQL volume.
 services:
   db:
+    ports: !reset []
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'mergewise']
     image: pgvector/pgvector:pg17
     volumes:
       - memory-db:/var/lib/postgresql/data
