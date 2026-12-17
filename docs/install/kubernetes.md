@@ -48,7 +48,7 @@ helm upgrade mergewise oci://ghcr.io/ars2062/charts/mergewise --namespace mergew
 
 Migrations run when the new pod starts. See [Upgrades and backups](/install/upgrades).
 
-## Semantic search
+## Semantic search (experimental)
 
 First [enable pgvector](/install/upgrades#adding-pgvector) in the external database. The chart configures the application. Supply your own embedding service reachable from the pod.
 

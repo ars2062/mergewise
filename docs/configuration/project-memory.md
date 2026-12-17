@@ -42,6 +42,14 @@ Entries support titles up to 200 characters, explanations up to 4,000 characters
 
 ## Optional semantic search
 
+::: warning Experimental search and repository indexing
+Both options are off by default. You can keep using approved project memory and keyword search without either option.
+
+The embedding provider receives approved decision text and queries. Repository indexing also sends eligible file paths and source excerpts. Secret masking can miss sensitive data. Check your provider’s retention policy and pricing before enabling either option. Initial indexing, rebuilds and searches may incur charges. Re-enabling project memory resumes saved settings.
+
+Retrieval quality and indexing costs have yet to be measured on live projects. [Share sanitized feedback and benchmark results in issue #11](https://github.com/ars2062/mergewise/issues/11).
+:::
+
 Use semantic search to find a decision even when a reviewer uses different words. For example, a search for “rotate tokens” can retrieve a decision about renewing credentials. Try it on one project first.
 
 1. Install pgvector on the PostgreSQL server and run `CREATE EXTENSION IF NOT EXISTS vector;` in the Mergewise database as a database administrator. The default Compose database image lacks pgvector. Use a compatible pgvector image for your PostgreSQL major version or an external database with the extension. Back up existing data before changing images.
@@ -50,6 +58,8 @@ Use semantic search to find a decision even when a reviewer uses different words
 4. Optionally enable **Index default branch code and documentation**. This sends eligible paths and source excerpts to the same endpoint. Secret masking is best effort. Use a local endpoint when code must stay on your infrastructure.
 
 A background job checks enabled projects every five minutes. It embeds active decisions, checks the default branch commit, and processes changed blobs. The Memory tab shows progress and the last successful sync. A changed endpoint or model triggers a fresh index on the next sync. Use **Rebuild index** after replacing a model under the same name. Rebuilding clears the index first.
+
+### Known limitations
 
 The index stores masked text and vectors in PostgreSQL. JavaScript and TypeScript use Tree-sitter declaration boundaries. Other supported source and documentation formats use line chunks. Chunks have at most 80 lines and 2,000 characters. The worker skips hidden, generated and dependency paths, suspected binary data, files over 128 KiB and lines over 1,800 characters (the whole file is skipped). Repository trees exceeding 50 pages of 100 entries fail the sync. Start with a small project because vector search compares all eligible chunks in the project.
 

@@ -66,7 +66,7 @@ Migrations run on start. `GET /healthz` answers 200 when the database responds, 
 - All settings: [Environment variables](/configuration/environment).
 - [Backups and upgrades](/install/upgrades).
 
-## Semantic search with local Ollama
+## Semantic search with local Ollama (experimental)
 
 For a **fresh local installation**, run the following in a source checkout with Docker Compose 2.24.4 or newer. The override creates a separate database volume named `memory-db`. It does not copy an existing installation. Follow the [upgrade guide](/install/upgrades#adding-pgvector) for existing data.
 

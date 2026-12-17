@@ -39,7 +39,7 @@ Standard reviews and keyword search continue without pgvector. For semantic sear
 1. Stop the application and workers. Take a final database backup and verify a restore in isolation. Keep the old database and volumes intact.
 2. For a managed database, enable pgvector support with the provider. For the stock Alpine Compose image, restore the dump into a **new** pgvector-capable PostgreSQL instance on the same major version. Use a separate volume. Avoid mounting the Alpine data directory into a different distribution. Restore the database roles and grants needed by Mergewise.
 3. In the target Mergewise database, have a database administrator run the SQL below. Confirm the application role can access the vector type.
-4. Point one application instance at the target with the original `SECRET_KEY`. Let startup migrations complete. Check `/healthz`, project counts, saved decisions and a test review before accepting new traffic. Configure [Docker](/install/docker-compose#semantic-search-with-local-ollama) or [Helm](/install/kubernetes#semantic-search) and enable one project first.
+4. Point one application instance at the target with the original `SECRET_KEY`. Let startup migrations complete. Check `/healthz`, project counts, saved decisions and a test review before accepting new traffic. Configure [Docker](/install/docker-compose#semantic-search-with-local-ollama-experimental) or [Helm](/install/kubernetes#semantic-search-experimental) and enable one project first.
 
 ```sql
 CREATE EXTENSION IF NOT EXISTS vector;
