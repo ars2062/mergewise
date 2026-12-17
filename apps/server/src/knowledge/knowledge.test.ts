@@ -110,7 +110,9 @@ it('syncs approved decisions and changed blobs, retrieves paraphrases and remove
     config: { memoryEnabled: true, semanticEnabled: true, indexCode: true },
   });
   const id = project.id;
-  const foreign = await createJobFixtures();
+  const foreign = await createJobFixtures({
+    config: { memoryEnabled: true, semanticEnabled: true, indexCode: true },
+  });
   for (const [projectId, status] of [
     [id, 'active'],
     [id, 'pending'],
@@ -157,6 +159,13 @@ it('syncs approved decisions and changed blobs, retrieves paraphrases and remove
     query: 'rotate tokens',
     paths: [],
   };
+  // Index identical content under a different project to exercise retrieval isolation.
+  await syncKnowledge(db, foreign.id);
+  expect(
+    await db.query('SELECT id FROM knowledge_chunks WHERE project=$1', [
+      foreign.id,
+    ]),
+  ).toHaveLength(2);
   const hits = await searchKnowledge(options, true);
   expect(hits).toHaveLength(2);
   expect(hits.some((h) => h.memory?.title === 'Renew credentials')).toBe(true);

@@ -386,6 +386,8 @@ test('semantic search and source indexing need separate consent and can be clear
     });
   });
   await openMemory(page, project.id);
+  await expect(page.getByText('Experimental', { exact: true })).toHaveCount(2);
+  await expect(page.getByText(/Provider charges may apply/)).toBeVisible();
   const semantic = page.getByRole('switch', { name: /^Semantic search/ });
   const source = page.getByRole('switch', { name: /^Index default branch/ });
   await expect(semantic).not.toBeChecked();
