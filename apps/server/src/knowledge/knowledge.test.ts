@@ -159,6 +159,7 @@ it('syncs approved decisions and changed blobs, retrieves paraphrases and remove
     query: 'rotate tokens',
     paths: [],
   };
+  expect(tree).toHaveBeenLastCalledWith('3', 'main', 'abc');
   // Index identical content under a different project to exercise retrieval isolation.
   await syncKnowledge(db, foreign.id);
   expect(
@@ -170,7 +171,6 @@ it('syncs approved decisions and changed blobs, retrieves paraphrases and remove
   expect(hits).toHaveLength(2);
   expect(hits.some((h) => h.memory?.title === 'Renew credentials')).toBe(true);
   expect(hits.some((h) => h.chunk?.path === 'src/a.ts')).toBe(true);
-  expect(tree).toHaveBeenLastCalledWith('3', 'main', 'abc');
   const readHead = vi.fn(async () => 'export function refresh() {}');
   const tools = createMemoryTools({
     dataSource: db,
