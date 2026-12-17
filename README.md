@@ -33,6 +33,7 @@ It runs on your infrastructure with the model you choose, including one you host
 ## Features
 
 - **Reviews that respect your codebase.** Reads `AGENTS.md` and your convention docs, searches for how the code already does things, and makes four passes: correctness, consistency, over-engineering, description vs diff.
+- **[Project memory](docs/configuration/project-memory.md).** Save team decisions across reviews and optionally search approved lessons and related code by meaning.
 - **Guardrails in code, not in the prompt.** Untagged comments, lines outside the diff and points already made are refused; a comment limit keeps the most severe; nothing is posted if the MR moved during the review.
 - **Three delivery modes.** GitLab draft notes (default), publish, or an approval inbox.
 - **Conversations.** The bot answers replies in its threads, resolves when the point is settled or fixed, and stops after a reply limit. `won't fix` resolves without asking the model.

@@ -67,8 +67,10 @@ Roles: **V** viewer, **M** maintainer, **A** admin. Every role includes the ones
 | PATCH  | `/api/projects/:projectId/memory/:id`           | M    | `{ title, explanation, paths?, revision }`                                                                                      |
 | POST   | `/api/projects/:projectId/memory/:id/actions`   | M    | `{ action: "approve" \| "reject" \| "archive" \| "confirm", revision }`                                                         |
 | DELETE | `/api/projects/:projectId/memory/:id`           | M    | Body `{ revision }`; deletes entry and revisions                                                                                |
+| GET    | `/api/projects/:projectId/knowledge`            | V    | Index availability, indexed files, checked and total paths, last sync and error                                                 |
+| POST   | `/api/projects/:projectId/knowledge`            | M    | Send `{ "action": "rebuild" }` to clear for the next sync or `{ "action": "delete" }` to clear and disable                      |
 
-Enable tools with `PATCH /api/projects/:id` and `{ "config": { "memoryEnabled": true } }`. Entries remain manageable while tools are disabled. Rejected proposals appear under `status=archived`. Stale revision numbers return 409. See [Project memory](../configuration/project-memory) for trust and retrieval behavior.
+Enable tools with `PATCH /api/projects/:id` and `{ "config": { "memoryEnabled": true } }`. Entries remain manageable while tools are disabled. Rejected proposals appear under `status=archived`. Stale revision numbers return 409. See [Project memory](../configuration/project-memory) for trust and retrieval behavior. Set `config.semanticEnabled` for hybrid memory retrieval and additionally `config.indexCode` for source indexing. Both default to false.
 
 `GET /api/inbox?includeRejected=true` also returns dismissed findings, enabling the **Save as memory** workflow.
 
