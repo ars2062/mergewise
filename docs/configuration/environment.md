@@ -6,6 +6,9 @@ Everything else is configured in the web app. The server refuses to start when a
 | --------------------- | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `DATABASE_URL`        | required              | Postgres connection URL, e.g. `postgres://user:pass@host:5432/mergewise`. The job queue uses the same database (schema `pgboss`).                  |
 | `SECRET_KEY`          | required              | 32 random bytes, base64 (`openssl rand -base64 32`). Encrypts stored API keys, tokens and client secrets with AES-256-GCM.                         |
+| `EMBEDDING_URL`       | unset                 | Full OpenAI-compatible embeddings endpoint reachable by the server.                                                                                |
+| `EMBEDDING_MODEL`     | unset                 | Model served at the endpoint. Both settings are required for [semantic search](/configuration/project-memory).                                     |
+| `EMBEDDING_API_KEY`   | unset                 | Optional bearer token. Supply through a secret.                                                                                                    |
 | `PUBLIC_URL`          | origin of the request | Address GitLab and browsers reach mergewise on. Webhook URLs and SSO callback URLs are built from it. Set it whenever mergewise is behind a proxy. |
 | `TRUST_PROXY`         | `false`               | Trust `X-Forwarded-*` headers from a reverse proxy (client address, https detection for secure cookies).                                           |
 | `PORT`                | `3000`                | HTTP port.                                                                                                                                         |

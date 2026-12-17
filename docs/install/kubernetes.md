@@ -47,3 +47,37 @@ helm upgrade mergewise oci://ghcr.io/ars2062/charts/mergewise --namespace mergew
 ```
 
 Migrations run when the new pod starts. See [Upgrades and backups](/install/upgrades).
+
+## Semantic search
+
+First [enable pgvector](/install/upgrades#adding-pgvector) in the external database. The chart configures the application. Supply your own embedding service reachable from the pod.
+
+Save the following as `memory-values.yaml`. All five settings live under `embeddings`. The default is disabled. The URL and model are required when enabled.
+
+```yaml
+embeddings:
+  enabled: true
+  url: http://ollama:11434/v1/embeddings
+  model: nomic-embed-text
+  existingSecret: ''
+  secretKey: EMBEDDING_API_KEY
+```
+
+For a provider requiring authentication, set its HTTPS endpoint and model, then set `embeddings.existingSecret` to `mergewise-embeddings`. Create the Secret in the release namespace from a protected file containing only the token, without a trailing newline.
+
+```sh
+kubectl -n mergewise create secret generic mergewise-embeddings \\
+  --from-file=EMBEDDING_API_KEY=/secure/path/embedding-token
+```
+
+Use `embeddings.secretKey` to select a different key in an existing Secret. Keep the database and encryption Secret configured separately through the top-level `existingSecret`. Remove duplicate embedding variables from `env` or the top-level Secret before switching to these settings.
+
+For an existing release, set `CHART_VERSION` to a published version containing these settings. Check that any pinned image tag also supports semantic search.
+
+```sh
+helm upgrade mergewise oci://ghcr.io/ars2062/charts/mergewise \\
+  -n mergewise --version "${CHART_VERSION:?Set CHART_VERSION}" \\
+  --reuse-values -f memory-values.yaml --wait
+```
+
+Restart the Deployment after changing only a Secret's contents. Enable [project memory](/configuration/project-memory) and semantic search per project. Confirm the first successful sync before enabling code indexing. To stop semantic retrieval across the release, set `embeddings.enabled` to `false` and repeat the upgrade. This keeps existing indexes.

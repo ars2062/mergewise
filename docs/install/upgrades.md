@@ -31,3 +31,24 @@ docker compose exec -T db pg_restore -U mergewise -d mergewise --clean --if-exis
 ## Changing SECRET_KEY
 
 There's no key rotation yet. With a new key, mergewise can't read the stored credentials: enter each AI provider key, GitLab token and SSO client secret again after the change.
+
+## Adding pgvector
+
+Standard reviews and keyword search continue without pgvector. For semantic search, schedule a maintenance window and record your application version, database major version, deployment settings and encryption key location.
+
+1. Stop the application and workers. Take a final database backup and verify a restore in isolation. Keep the old database and volumes intact.
+2. For a managed database, enable pgvector support with the provider. For the stock Alpine Compose image, restore the dump into a **new** pgvector-capable PostgreSQL instance on the same major version. Use a separate volume. Avoid mounting the Alpine data directory into a different distribution. Restore the database roles and grants needed by Mergewise.
+3. In the target Mergewise database, have a database administrator run the SQL below. Confirm the application role can access the vector type.
+4. Point one application instance at the target with the original `SECRET_KEY`. Let startup migrations complete. Check `/healthz`, project counts, saved decisions and a test review before accepting new traffic. Configure [Docker](/install/docker-compose#semantic-search-with-local-ollama) or [Helm](/install/kubernetes#semantic-search) and enable one project first.
+
+```sql
+CREATE EXTENSION IF NOT EXISTS vector;
+SELECT extversion FROM pg_extension WHERE extname = 'vector';
+SELECT ARRAY[1, 0]::real[]::vector;
+```
+
+### Rollback
+
+For retrieval problems, turn off semantic search in the project and keep the existing database. To remove derived data, use **Delete index** while project memory is enabled. Saved decisions and prior review traces remain.
+
+For a failed deployment, stop writes and preserve a snapshot of the failed target. Restore the previous image and database connection together, or restore the verified backup to a separate database. Reuse the original encryption key. A Helm rollback changes Kubernetes resources only. Reconcile any writes made since cutover before switching back. Verify health and project data before reopening traffic. Leave the extension installed if other objects depend on it.
