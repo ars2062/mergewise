@@ -102,3 +102,13 @@ jobs:
           cache-to: type=gha,mode=max,scope=${{ matrix.arch }}
       - name: Exercise native parser in the runtime image
         run: docker run --rm mergewise:ci node -e "const {parse, Lang} = require('@ast-grep/napi'); parse(Lang.TypeScript, 'const n = 1')"
+
+  # Keep the protected branch's required check stable across matrix changes.
+  docker-check:
+    name: Docker image
+    needs: image
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all native image builds
+        run: test "${{ needs.image.result }}" = success
