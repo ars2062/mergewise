@@ -1,3 +1,4 @@
+import { Knowledge1797000000000 } from './1797000000000-Knowledge.js';
 import { SubscriptionLoginDrafts1796983136775 } from './1796983136775-SubscriptionLoginDrafts.js';
 import { SubscriptionConnections1796930119403 } from './1796930119403-SubscriptionConnections.js';
 import { ProjectMemory1796931014775 } from './1796931014775-ProjectMemory.js';
@@ -24,4 +25,5 @@ export const migrations = [
   SubscriptionConnections1796930119403,
   ProjectMemory1796931014775,
   SubscriptionLoginDrafts1796983136775,
+  Knowledge1797000000000,
 ];

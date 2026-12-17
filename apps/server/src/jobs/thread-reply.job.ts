@@ -160,7 +160,10 @@ export const runThreadReplyJob = async (deps: JobDeps, job: ThreadReplyJob) => {
     const agent = await runAgent({
       model: createLanguageModel(project.aiProvider),
       system:
-        system.prompt + (config.memoryEnabled ? `\n\n${MEMORY_GUIDANCE}` : ''),
+        system.prompt +
+        (config.memoryEnabled
+          ? `\n\n${MEMORY_GUIDANCE}${config.semanticEnabled && config.indexCode ? ' Use search_project_knowledge to locate related implementations and check their context before drawing conclusions.' : ''}`
+          : ''),
       prompt: threadPrompt(discussion, comment.tag, code),
       tools: {
         ...createMrReadTools({
@@ -172,6 +175,17 @@ export const runThreadReplyJob = async (deps: JobDeps, job: ThreadReplyJob) => {
         ...createLoadSkillTool(system.skills),
         ...(config.memoryEnabled
           ? createMemoryTools({
+              ...(config.semanticEnabled && config.indexCode
+                ? {
+                    headSha: context.mr.diffRefs.headSha,
+                    readHead: (path: string) =>
+                      scm.getFile(
+                        project.externalId,
+                        path,
+                        context.mr.diffRefs.headSha,
+                      ),
+                  }
+                : {}),
               dataSource,
               projectId: project.id,
               proposals,

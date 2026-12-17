@@ -10,6 +10,11 @@ export const envSchema = z.object({
     .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace'])
     .default('info'),
   DATABASE_URL: z.url(),
+  EMBEDDING_URL: z
+    .union([z.literal(''), z.url({ protocol: /^https?$/ })])
+    .optional(),
+  EMBEDDING_MODEL: z.string().optional(),
+  EMBEDDING_API_KEY: z.string().optional(),
   /** Base URL GitLab reaches this server on, used for webhooks. Defaults to the request's origin. */
   PUBLIC_URL: z.url().optional(),
   /** Lets admins install code plugins (npm packages that run inside the server). Off by default. */

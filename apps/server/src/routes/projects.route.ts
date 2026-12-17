@@ -193,12 +193,43 @@ export const projectsRoute = async (
       }
       if (body.deliveryMode) project.deliveryMode = body.deliveryMode;
       if (body.isEnabled !== undefined) project.isEnabled = body.isEnabled;
-      const oldMemoryEnabled = projectConfigSchema.parse(
-        project.config,
-      ).memoryEnabled;
-      if (body.config) project.config = { ...project.config, ...body.config };
       await dataSource.transaction(async (manager) => {
+        const locked = await manager.findOneOrFail(Project, {
+          where: { id },
+          lock: { mode: 'pessimistic_write' },
+        });
+        const oldMemoryEnabled = projectConfigSchema.parse(
+          locked.config,
+        ).memoryEnabled;
+        project.config = { ...locked.config, ...body.config };
         await manager.getRepository(Project).save(project);
+        if (
+          body.config?.semanticEnabled !== undefined ||
+          body.config?.indexCode !== undefined
+        ) {
+          if (
+            body.config.indexCode === false ||
+            body.config.semanticEnabled === false
+          )
+            await manager.query(
+              'UPDATE knowledge_sync SET generation=gen_random_uuid(),sha=null,done=0,total=0 WHERE project=$1',
+              [id],
+            );
+          if (body.config.indexCode === false)
+            await manager.query(
+              'DELETE FROM knowledge_chunks WHERE project=$1 AND path IS NOT NULL',
+              [id],
+            );
+          await recordAudit(manager, {
+            actorId: currentUser(request).id,
+            action: 'knowledge.configure',
+            target: id,
+            details: {
+              semanticEnabled: project.config.semanticEnabled,
+              indexCode: project.config.indexCode,
+            },
+          });
+        }
         if (
           body.config?.memoryEnabled !== undefined &&
           body.config.memoryEnabled !== oldMemoryEnabled

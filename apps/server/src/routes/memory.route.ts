@@ -1,6 +1,7 @@
 import {
   createMemoryBodySchema,
   deleteMemoryBodySchema,
+  knowledgeActionSchema,
   MEMORY_STATUSES,
   memoryActionBodySchema,
   type MemoryRevisionDto,
@@ -10,11 +11,13 @@ import type { FastifyInstance } from 'fastify';
 import type { DataSource } from 'typeorm';
 import { z } from 'zod';
 
+import { recordAudit } from '../audit/audit.service.js';
 import { currentUser, requireRole } from '../auth/index.js';
 import { Finding } from '../db/entities/finding.entity.js';
 import { MemoryRevision } from '../db/entities/memory-revision.entity.js';
 import { Project } from '../db/entities/project.entity.js';
 import { ProjectMemory } from '../db/entities/project-memory.entity.js';
+import { hasVector } from '../knowledge/embedding.service.js';
 import {
   changeMemory,
   createMemory,
@@ -41,6 +44,60 @@ export const memoryRoute = async (
     if (!(await dataSource.getRepository(Project).existsBy({ id: projectId })))
       throw new MemoryError(404, 'Project not found');
   });
+
+  const indexPath = '/api/projects/:projectId/knowledge';
+  app.get(indexPath, async (request) => {
+    const { projectId } = projectParams.parse(request.params);
+    const [state] = await dataSource.query<
+      {
+        done: number;
+        total: number;
+        synced: Date | null;
+        error: string | null;
+        files: number;
+      }[]
+    >(
+      `SELECT done,total,synced,error,
+    (SELECT count(DISTINCT path)::int FROM knowledge_chunks WHERE project=$1) files
+    FROM knowledge_sync WHERE project=$1`,
+      [projectId],
+    );
+    return {
+      available: await hasVector(dataSource),
+      ...(state ?? { files: 0, done: 0, total: 0, synced: null, error: null }),
+    };
+  });
+  app.post(
+    indexPath,
+    { preHandler: requireRole('maintainer') },
+    async (request) => {
+      const { projectId } = projectParams.parse(request.params);
+      const { action } = knowledgeActionSchema.parse(request.body);
+      await dataSource.transaction(async (manager) => {
+        const project = await manager.findOneOrFail(Project, {
+          where: { id: projectId },
+          lock: { mode: 'pessimistic_write' },
+        });
+        if (action === 'delete') {
+          project.config = {
+            ...project.config,
+            semanticEnabled: false,
+            indexCode: false,
+          };
+          await manager.save(project);
+        }
+        await manager.query('DELETE FROM knowledge_sync WHERE project=$1', [
+          projectId,
+        ]);
+        await recordAudit(manager, {
+          actorId: currentUser(request).id,
+          action: 'knowledge.' + action,
+          target: projectId,
+        });
+      });
+      return { action };
+    },
+  );
 
   app.get('/api/projects/:projectId/memory', async (request) => {
     const { projectId } = projectParams.parse(request.params);

@@ -173,7 +173,9 @@ export const runReviewJob = async (deps: JobDeps, job: ReviewJob) => {
 
     const proposals: MemoryContent[] = [];
     const memoryFailures: unknown[] = [];
-    const memorySystem = config.memoryEnabled ? `\n\n${MEMORY_GUIDANCE}` : '';
+    const memorySystem = config.memoryEnabled
+      ? `\n\n${MEMORY_GUIDANCE}${config.semanticEnabled && config.indexCode ? ' Use search_project_knowledge to locate related implementations and check their context before drawing conclusions.' : ''}`
+      : '';
     const result = await runAgent({
       model: createLanguageModel(project.aiProvider),
       system: fragments
@@ -200,6 +202,17 @@ export const runReviewJob = async (deps: JobDeps, job: ReviewJob) => {
         ...createLoadSkillTool(system.skills),
         ...(config.memoryEnabled
           ? createMemoryTools({
+              ...(config.semanticEnabled && config.indexCode
+                ? {
+                    headSha: context.mr.diffRefs.headSha,
+                    readHead: (path: string) =>
+                      scm.getFile(
+                        project.externalId,
+                        path,
+                        context.mr.diffRefs.headSha,
+                      ),
+                  }
+                : {}),
               dataSource,
               projectId: project.id,
               proposals,
