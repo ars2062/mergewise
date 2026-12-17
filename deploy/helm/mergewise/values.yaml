@@ -66,3 +66,11 @@ securityContext:
   allowPrivilegeEscalation: false
   capabilities:
     drop: [ALL]
+
+# Optional OpenAI-compatible embedding endpoint. Enable pgvector in the database first.
+embeddings:
+  enabled: false
+  url: ''
+  model: ''
+  existingSecret: ''
+  secretKey: EMBEDDING_API_KEY
