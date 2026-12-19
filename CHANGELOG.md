@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.6.0](https://github.com/ars2062/mergewise/compare/@mergewise/server@0.5.0...@mergewise/server@0.6.0) (2026-12-19)
+
+
+### Features
+
+* compact review context and resume after context overflow ([5a274f2](https://github.com/ars2062/mergewise/commit/5a274f2a3fa990aae26954d6ca66a0304966c2cc))
+* **server:** support automatic and manual review compaction ([93be9b1](https://github.com/ars2062/mergewise/commit/93be9b125dffe86fab35aaecd6505f4494e0ec93))
+* **shared:** define review compaction settings and progress ([ed9a776](https://github.com/ars2062/mergewise/commit/ed9a776ab49ee977a0f3aab98be853ac154e72aa))
+* **web:** add context recovery and compact resume controls ([14b04ec](https://github.com/ars2062/mergewise/commit/14b04ec6313a17d5707b87f16792931bf3816066))
+
 ## [0.5.0](https://github.com/ars2062/mergewise/compare/@mergewise/server@0.4.1...@mergewise/server@0.5.0) (2026-12-19)
 
 
