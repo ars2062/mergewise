@@ -13,16 +13,16 @@ The webhook answer never waits for the model. Jobs run in a queue inside the sam
 
 ## Triggers
 
-| Event                                                                        | What happens                                                                          |
-| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| MR opened or reopened                                                        | Full review, unless it's a draft or has the skip label (`skip-ai-review`)             |
-| New commits pushed                                                           | Follow-up review of the files that changed, plus a re-check of the bot's open threads |
-| Draft marked ready                                                           | Full review                                                                           |
-| Title contains `ai-auto-subject`, description contains `ai-auto-description` | Autofill runs first, then the review, so it sees the new text                         |
-| Reply in a thread the bot started                                            | Thread reply                                                                          |
-| Comment `/ai-review` or `/ai-review review`                                  | Full review, even of a draft or an already reviewed head                              |
-| Comment `/ai-review describe`                                                | Rewrites the generated part of the description                                        |
-| Comment `/ai-review ask <question>`                                          | Answer in the same thread                                                             |
+| Event                                                                        | What happens                                                              |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| MR opened or reopened                                                        | Full review, unless it's a draft or has the skip label (`skip-ai-review`) |
+| New commits pushed                                                           | Follow-up review of changed, unfinished and affected files                |
+| Draft marked ready                                                           | Full review                                                               |
+| Title contains `ai-auto-subject`, description contains `ai-auto-description` | Autofill runs first, then the review, so it sees the new text             |
+| Reply in a thread the bot started                                            | Thread reply                                                              |
+| Comment `/ai-review` or `/ai-review review`                                  | Full review, even of a draft or an already reviewed head                  |
+| Comment `/ai-review describe`                                                | Rewrites the generated part of the description                            |
+| Comment `/ai-review ask <question>`                                          | Answer in the same thread                                                 |
 
 Explicit commands also work when posted by the account used for the GitLab connection, so you can use your own token and request reviews from the same account. Other comments and MR edits from that account are ignored to prevent automatic replies from triggering more work. System notes and commands on closed MRs are ignored. Markers, the skip label and the command prefix are [per project](/configuration/project-settings).
 
@@ -89,6 +89,8 @@ Open the latest run to see tokens, steps and active time. **Pause after step** l
 A **Partial review** means the reviewer ran out of budget, stopped making progress or ended before it confirmed all changes and submitted a summary. Open the run to see unchecked files. Zero comments on a partial review leave those changes unverified.
 
 Mergewise saves accepted findings after each step. When a partial review ends, approval projects show the findings in the inbox. Draft and publish projects send them to GitLab. Dry runs keep them in Mergewise. If budget remains, choose **Resume** to continue on the same revision. Previously posted comments count toward the run’s limit, and dismissed findings stay dismissed.
+
+On a new push, Mergewise keeps completed groups whose files and recorded dependencies are unchanged. It checks unfinished files, new changes, affected groups and pending findings against the new revision. If the base changes or GitLab cannot reliably compare revisions, Mergewise reviews the whole merge request.
 
 **Compact & resume** appears on paused or partial reviews with older file, diff or search results to trim. It works even when automatic compaction is off. A summary can use one model turn. For large manual requests, the model may receive excerpts from each read. The run shows the last estimated change in history size.
 

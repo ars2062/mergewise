@@ -55,7 +55,7 @@ export class Review {
   @Column({ type: 'text' })
   headSha: string;
 
-  /** Head of the previous completed review, for incremental runs. */
+  /** Revision used for the incremental comparison. */
   @Column({ type: 'text', nullable: true })
   sinceSha: string | null;
 

@@ -317,11 +317,31 @@ export class GitlabScm implements ScmProvider {
   }
 
   async compareFiles(projectId: string, from: string, to: string) {
-    const result = await this.request<{ diffs: { new_path: string }[] }>(
-      `${this.project(projectId)}/repository/compare`,
-      { query: { from, to, straight: true } },
-    );
-    return result.diffs.map((diff) => diff.new_path);
+    const result = await this.request<{
+      compare_timeout?: boolean;
+      overflow?: boolean;
+      diffs: {
+        new_path: string;
+        old_path?: string;
+        renamed_file?: boolean;
+        deleted_file?: boolean;
+      }[];
+    }>(`${this.project(projectId)}/repository/compare`, {
+      query: { from, to, straight: true },
+    });
+    if (result.compare_timeout || result.overflow || !result.diffs?.length)
+      return null;
+    const paths = new Set<string>();
+    for (const diff of result.diffs) {
+      if (
+        !diff.new_path ||
+        ((diff.renamed_file || diff.deleted_file) && !diff.old_path)
+      )
+        return null;
+      paths.add(diff.new_path);
+      if (diff.old_path) paths.add(diff.old_path);
+    }
+    return [...paths];
   }
 
   async updateMergeRequest(

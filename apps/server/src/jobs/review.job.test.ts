@@ -1147,6 +1147,125 @@ describe('review job', () => {
     expect(await dataSource.getRepository(Review).count()).toBe(before);
   });
 
+  it('continues ten unchecked files, two modified files and three additions once each', async () => {
+    await useMode('approval');
+    const paths = [
+      'src/a.ts',
+      ...Array.from({ length: 32 }, (_, i) => 'src/' + i + '.ts'),
+    ];
+    const extraDiffs = paths
+      .slice(1)
+      .map((path) => ({ path, diff: '@@ -0,0 +1 @@\n+first' }));
+    const read = (path: string) => ({ tool: 'get_file_diff', input: { path } });
+    const finish = { tool: 'finish_review', input: { summary: 'Done' } };
+    stubFakeGitlab({ heads: ['first'], extraDiffs: extraDiffs.slice(0, 29) });
+    model.current = scriptedModel([
+      paths.slice(0, 20).map(read),
+      paths.slice(0, 20).map((path) => completeGroup(path)),
+      [finish],
+    ]);
+    await run();
+    expect(await latestReview()).toMatchObject({
+      status: 'partial',
+      progress: { coverage: { uncheckedFiles: paths.slice(20, 30) } },
+    });
+    vi.unstubAllGlobals();
+    stubFakeGitlab({
+      heads: ['second'],
+      extraDiffs,
+      comparison: [...paths.slice(0, 2), ...paths.slice(28)],
+    });
+    const scope = [...paths.slice(0, 2), ...paths.slice(20)];
+    model.current = scriptedModel([
+      scope.map(read),
+      [completeGroup(...scope)],
+      [finish],
+    ]);
+    await run({ mode: 'incremental' });
+    const review = (await latestReview())!;
+    expect(review).toMatchObject({
+      status: 'completed',
+      sinceSha: 'first',
+      progress: { coverage: { uncheckedFiles: [] } },
+    });
+    expect(
+      review.progress?.coverage?.carriedGroups?.flatMap((group) => group.files),
+    ).toEqual(paths.slice(2, 20));
+    expect(review.progress?.coverage?.inspections).toHaveLength(15);
+  });
+
+  it.each([{ comparison: null }, { comparison: ['shared.ts'] }])(
+    'reopens pending findings with comparison %j',
+    async ({ comparison }) => {
+      await useMode('approval');
+      stubFakeGitlab({ heads: ['first'] });
+      await run();
+      vi.unstubAllGlobals();
+      stubFakeGitlab({ heads: ['second'], comparison });
+      model.current = scriptedModel([
+        [{ tool: 'finish_review', input: { summary: 'Done' } }],
+      ]);
+      await run({ mode: 'incremental' });
+      const review = (await latestReview())!;
+      expect(review).toMatchObject({
+        mode: comparison ? 'incremental' : 'full',
+        sinceSha: comparison ? 'first' : null,
+        status: 'partial',
+        progress: { coverage: { uncheckedFiles: ['src/a.ts'] } },
+      });
+      expect(
+        await dataSource
+          .getRepository(Finding)
+          .countBy({ reviewId: review.id }),
+      ).toBe(0);
+    },
+  );
+
+  it('invalidates transitive dependencies across pushes and falls back when comparison fails', async () => {
+    await useMode('approval');
+    const paths = ['src/a.ts', 'consumer.ts', 'stable.ts'];
+    const extraDiffs = paths
+      .slice(1)
+      .map((path) => ({ path, diff: '@@ -0,0 +1 @@\n+first' }));
+    const read = (path: string) => ({ tool: 'get_file_diff', input: { path } });
+    const finish = { tool: 'finish_review', input: { summary: 'Done' } };
+    stubFakeGitlab({ heads: ['first'], extraDiffs });
+    model.current = scriptedModel([
+      paths.map(read),
+      paths.map((path, i) => {
+        const group = completeGroup(path);
+        return {
+          ...group,
+          input: {
+            ...group.input,
+            dependencies: [['shared.ts'], ['src/a.ts'], []][i],
+          },
+        };
+      }),
+      [finish],
+    ]);
+    await run();
+    for (const [head, comparison, unchecked] of [
+      ['second', ['other.ts'], []],
+      ['third', ['shared.ts'], paths.slice(0, 2)],
+      ['fourth', null, paths],
+    ] as const) {
+      vi.unstubAllGlobals();
+      stubFakeGitlab({
+        heads: [head],
+        extraDiffs,
+        comparison: comparison ? [...comparison] : null,
+      });
+      model.current = scriptedModel([[finish]]);
+      await run({ mode: 'incremental' });
+      expect(await latestReview()).toMatchObject({
+        headSha: head,
+        mode: comparison ? 'incremental' : 'full',
+        progress: { coverage: { uncheckedFiles: unchecked } },
+      });
+    }
+  });
+
   it('reviews only new files in incremental mode', async () => {
     await useMode('draft');
     stubFakeGitlab({ heads: ['head1'] });

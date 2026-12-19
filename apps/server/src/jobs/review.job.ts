@@ -1,5 +1,5 @@
 import type { MemoryContent } from '@mergewise/shared';
-import type { DataSource } from 'typeorm';
+import { type DataSource, In } from 'typeorm';
 
 import { selectFindingsToPost } from '../agent/guardrail.util.js';
 import { wrapUntrusted } from '../agent/model-input.util.js';
@@ -41,14 +41,16 @@ import {
   PartialReviewError,
   startJobRun,
 } from './job-run.util.js';
+import { carriedReviewGroups } from './review-continuation.util.js';
 
 const STOP_TOOLS = ['finish_review'];
 
-const followUpPrompt = (
+const reviewPrompt = (
   mrIid: number,
-  sinceSha: string,
-  changedSince: string[],
+  sinceSha: string | null,
+  scopePaths: ReadonlySet<string>,
   openThreads: Discussion[],
+  pending: Pick<Finding, 'anchor' | 'text' | 'tag'>[],
 ) => {
   const threads = openThreads.map((thread) => ({
     discussionId: thread.id,
@@ -56,8 +58,15 @@ const followUpPrompt = (
     comment: wrapUntrusted('your earlier comment', thread.notes[0].body),
   }));
   return [
-    `Review merge request !${mrIid}. This is a follow-up: you already reviewed it at ${sinceSha.slice(0, 8)}.`,
-    `Only comment on changes in these files since then: ${changedSince.join(', ') || '(none)'}.`,
+    `Review merge request !${mrIid}.`,
+    sinceSha
+      ? `Continue from ${sinceSha.slice(0, 8)}. Review outstanding files, changes and affected groups in this scope only.\n` +
+        wrapUntrusted('review scope', JSON.stringify([...scopePaths]))
+      : '',
+    pending.length
+      ? 'Recheck these pending findings against the current revision. Report only confirmed issues with fresh anchors. Avoid repeating existing comments.\n' +
+        wrapUntrusted('pending findings', JSON.stringify(pending))
+      : '',
     threads.length
       ? `These threads you started are still open, on files that changed. For each one the new code fixes, call resolve_fixed_thread. Leave the others alone.\n${JSON.stringify(threads, null, 2)}`
       : '',
@@ -112,24 +121,35 @@ export const runReviewJob = async (deps: JobDeps, job: ReviewJob) => {
   if (isSkipped) return;
 
   const headSha = mr.diffRefs.headSha;
-  const previous = await dataSource.getRepository(Review).findOne({
-    where: {
-      projectId: project.id,
-      mrIid: job.mrIid,
-      jobType: 'review',
-      status: 'completed',
-    },
-    order: { createdAt: 'DESC' },
-  });
-  if (previous?.headSha === headSha && !job.runId && !job.isForced) return;
+  const previous = job.runId
+    ? null
+    : await dataSource.getRepository(Review).findOne({
+        where: {
+          projectId: project.id,
+          mrIid: job.mrIid,
+          jobType: 'review',
+          status: In(['completed', 'partial']),
+        },
+        select: { id: true, headSha: true, progress: true, isDryRun: true },
+        order: { createdAt: 'DESC' },
+      });
+  if (
+    previous?.headSha === headSha &&
+    !job.isForced &&
+    (!previous.progress?.coverage ||
+      previous.progress.coverage.baseSha === mr.diffRefs.baseSha)
+  )
+    return;
 
-  const sinceSha = job.runId
-    ? (
-        await dataSource
-          .getRepository(Review)
-          .findOneByOrFail({ id: job.runId })
-      ).sinceSha
-    : job.mode === 'incremental' && previous
+  const baseline = previous?.progress?.coverage;
+  const sinceSha =
+    !job.isForced &&
+    job.mode === 'incremental' &&
+    previous &&
+    baseline &&
+    baseline.headSha === previous.headSha &&
+    baseline.baseSha === mr.diffRefs.baseSha &&
+    previous.isDryRun === config.dryRun
       ? previous.headSha
       : null;
   const {
@@ -168,14 +188,23 @@ export const runReviewJob = async (deps: JobDeps, job: ReviewJob) => {
       return;
     }
     const botUsername = project.scmConnection.botUsername;
-    const [changes, commits, changedSince, system, known, discussions] =
+    const [changes, commits, comparison, system, known, earlier] =
       await Promise.all([
         scm.listChanges(mrRef),
         scm.listCommits(mrRef),
-        sinceSha ? scm.compareFiles(mrRef.projectId, sinceSha, headSha) : null,
+        sinceSha
+          ? scm
+              .compareFiles(mrRef.projectId, sinceSha, headSha)
+              .catch(() => null)
+          : null,
         renderPrompt({ dataSource, scm, project, mr, kind: 'review' }),
         loadKnownFingerprints(dataSource, project.id, job.mrIid),
-        sinceSha && botUsername ? scm.listDiscussions(mrRef) : [],
+        sinceSha && previous
+          ? dataSource.getRepository(Finding).find({
+              where: { reviewId: previous.id, state: 'pending' },
+              select: { anchor: true, text: true, tag: true },
+            })
+          : [],
       ]);
     const plugins = await activeCodePlugins(
       dataSource,
@@ -190,17 +219,33 @@ export const runReviewJob = async (deps: JobDeps, job: ReviewJob) => {
     const fragments = (await plugins?.promptFragments()) ?? '';
     const snapshot = { diffRefs: mr.diffRefs, changes };
     const report: ReviewReport = { findings: [], summary: null };
+    let carried = savedCoverage?.carriedGroups;
+    if (baseline && comparison?.length) {
+      const paths = earlier.flatMap((f) => (f.anchor ? [f.anchor.path] : []));
+      carried =
+        paths.length === earlier.length
+          ? carriedReviewGroups(snapshot, baseline, [...comparison, ...paths])
+          : [];
+    }
+    if (review.sinceSha && !carried) {
+      review.sinceSha = null;
+      review.mode = 'full';
+      await dataSource
+        .getRepository(Review)
+        .update(review.id, { mode: 'full', sinceSha: null });
+    }
     const coverage = createReviewCoverage(
       snapshot,
       report,
-      changedSince,
+      carried ?? [],
       savedCoverage,
     );
+    const reviewScope = review.sinceSha ? coverage.scope : undefined;
+
     const openThreads =
-      changedSince && botUsername
-        ? openBotThreads(discussions, botUsername).filter(
-            (thread) =>
-              thread.anchor && changedSince.includes(thread.anchor.path),
+      reviewScope && botUsername
+        ? openBotThreads(await scm.listDiscussions(mrRef), botUsername).filter(
+            (thread) => thread.anchor && coverage.scope.has(thread.anchor.path),
           )
         : [];
     const fixed: FixedThread[] = [];
@@ -223,10 +268,13 @@ export const runReviewJob = async (deps: JobDeps, job: ReviewJob) => {
         system: fragments
           ? `${system.prompt}\n\n## From plugins\n\n${fragments}${memorySystem}`
           : system.prompt + memorySystem,
-        prompt:
-          sinceSha && changedSince
-            ? followUpPrompt(job.mrIid, sinceSha, changedSince, openThreads)
-            : `Review merge request !${job.mrIid}.`,
+        prompt: reviewPrompt(
+          job.mrIid,
+          review.sinceSha,
+          coverage.scope,
+          openThreads,
+          earlier,
+        ),
         tools: {
           ...createMrReadTools({
             visible: coverage.visible,
@@ -235,11 +283,13 @@ export const runReviewJob = async (deps: JobDeps, job: ReviewJob) => {
             mr,
             snapshot,
             commits,
-            changedSinceLastReview: changedSince,
+            changedSinceLastReview: comparison,
+            reviewScope,
           }),
           ...createReviewReportTools({
             snapshot,
             knownFingerprints: known,
+            scope: reviewScope,
             report,
           }),
           ...createLoadSkillTool(system.skills),

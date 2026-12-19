@@ -62,6 +62,33 @@ const SNAPSHOT = {
 };
 
 describe('GitlabScm', () => {
+  it('includes both sides of renames and invalidates deleted paths', async () => {
+    fakeGitlab({
+      'GET /gitlab/api/v4/projects/group%2Fapp/repository/compare': () =>
+        Response.json({
+          diffs: [
+            { old_path: 'old', new_path: 'new', renamed_file: true },
+            { old_path: 'gone', new_path: 'gone', deleted_file: true },
+          ],
+        }),
+    });
+    expect(await scm.compareFiles(mr.projectId, 'a', 'b')).toEqual([
+      'new',
+      'old',
+      'gone',
+    ]);
+  });
+  it.each([{ compare_timeout: true }, { overflow: true }])(
+    'rejects incomplete comparisons %j',
+    async (flags) => {
+      fakeGitlab({
+        'GET /gitlab/api/v4/projects/group%2Fapp/repository/compare': () =>
+          Response.json({ ...flags, diffs: [DIFF] }),
+      });
+      expect(await scm.compareFiles(mr.projectId, 'a', 'b')).toBeNull();
+    },
+  );
+
   afterEach(() => {
     vi.unstubAllGlobals();
   });

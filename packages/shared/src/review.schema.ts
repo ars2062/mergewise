@@ -216,7 +216,9 @@ export const limitsSchema = z.object({
   timeoutMinutes: z.number().int().min(1).max(60),
 });
 export type RunLimits = z.infer<typeof limitsSchema>;
+export type ReviewGroup = { files: string[]; dependencies?: string[] };
 export type ReviewCoverage = {
+  carriedGroups?: ReviewGroup[];
   uncheckedFiles?: string[];
   stalledSteps?: number;
   headSha: string;
@@ -227,7 +229,7 @@ export type ReviewCoverage = {
     ranges: { start: number; end: number }[];
     totalLines?: number;
   }[];
-  groups: { files: string[]; stepNumber: number }[];
+  groups: (ReviewGroup & { stepNumber: number })[];
 };
 
 export type RunProgress = RunLimits & {

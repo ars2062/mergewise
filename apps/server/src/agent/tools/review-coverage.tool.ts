@@ -1,4 +1,4 @@
-import type { ReviewCoverage } from '@mergewise/shared';
+import type { ReviewCoverage, ReviewGroup } from '@mergewise/shared';
 import { tool } from 'ai';
 import { z } from 'zod';
 
@@ -70,23 +70,19 @@ const inspected = (change: FileChange, evidence?: Inspection) => {
 export const createReviewCoverage = (
   snapshot: DiffSnapshot,
   report: ReviewReport,
-  changedSince: string[] | null,
+  carriedGroups: ReviewGroup[],
   previous?: ReviewCoverage,
 ) => {
   const notes: ReviewNotes = { open: [] };
-  const changedPaths = changedSince && new Set(changedSince);
+  const carried = new Set(carriedGroups.flatMap((group) => group.files));
   const scope = new Set(
     snapshot.changes
-      .filter(
-        (change) =>
-          !changedPaths ||
-          changedPaths.has(change.newPath) ||
-          changedPaths.has(change.oldPath),
-      )
-      .map((change) => change.newPath),
+      .map((change) => change.newPath)
+      .filter((path) => !carried.has(path)),
   );
   const { headSha, baseSha } = snapshot.diffRefs;
   const coverage: ReviewCoverage = previous ?? {
+    carriedGroups,
     headSha,
     baseSha,
     inspections: [],
@@ -135,8 +131,12 @@ export const createReviewCoverage = (
       )
         continue;
       if (step.toolName === 'complete_review_task') {
-        const { files } = step.input as { files: string[] };
-        coverage.groups.push({ files, stepNumber: step.stepNumber });
+        const { files, dependencies } = step.input as ReviewGroup;
+        coverage.groups.push({
+          files,
+          dependencies,
+          stepNumber: step.stepNumber,
+        });
         progressed = true;
         continue;
       }
@@ -197,6 +197,12 @@ export const createReviewCoverage = (
       'Mark related changed files reviewed after inspecting their changes in earlier steps. Use current paths. Report findings separately.',
     inputSchema: z.object({
       files: z.array(z.string().min(1)).min(1),
+      dependencies: z
+        .array(z.string().min(1))
+        .optional()
+        .describe(
+          'Repository paths whose changes would require reviewing this group again, including shared code outside the diff.',
+        ),
       checks: z.array(z.string().trim().min(1)).min(1),
       summary: z.string().trim().min(1).max(1000),
       remainingQuestions: z
@@ -260,5 +266,13 @@ export const createReviewCoverage = (
     execute: async ({ offset }) =>
       reviewContext(coverage, notes, report, offset),
   });
-  return { record, complete, prepare, notes, progress, visible: () => visible };
+  return {
+    scope,
+    record,
+    complete,
+    prepare,
+    notes,
+    progress,
+    visible: () => visible,
+  };
 };

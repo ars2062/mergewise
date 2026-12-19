@@ -11,6 +11,7 @@ export type FakeGitlabOptions = {
   /** Head SHAs returned by successive MR reads; the last one repeats. */
   heads?: string[];
   diff?: string;
+  comparison?: string[] | null;
   extraDiffs?: { path: string; diff: string }[];
   files?: Record<string, string>;
   isDraft?: boolean;
@@ -139,7 +140,13 @@ export const stubFakeGitlab = (options: FakeGitlabOptions = {}) => {
     }
     if (route === `PUT ${MR}`) return Response.json({});
     if (route === 'GET /api/v4/projects/3/repository/compare') {
-      return Response.json({ diffs: [{ new_path: 'src/a.ts' }] });
+      if (options.comparison === null)
+        return new Response(null, { status: 404 });
+      return Response.json({
+        diffs: (options.comparison ?? ['src/a.ts']).map((new_path) => ({
+          new_path,
+        })),
+      });
     }
     if (route === 'GET /api/v4/projects/3/search') return Response.json([]);
     return new Response('{"message":"404 Not found"}', { status: 404 });

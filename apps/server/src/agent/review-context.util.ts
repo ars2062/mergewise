@@ -25,6 +25,7 @@ export const reviewContext = (
     })),
     unchecked: coverage.uncheckedFiles,
     completedGroups: coverage.groups.map((group) => group.files),
+    carriedGroups: coverage.carriedGroups?.map((group) => group.files),
     inspected: coverage.inspections.map(({ path, diffRead, ranges }) => ({
       path,
       diff: diffRead || undefined,

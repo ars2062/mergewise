@@ -16,6 +16,7 @@ const MAX_FILE_LINES = 400;
 const MAX_NOTE_CHARS = 1_500;
 
 export type MrReadContext = {
+  reviewScope?: ReadonlySet<string>;
   visible?: () => ReturnType<typeof visibleReads>;
   scm: ScmProvider;
   mrRef: MrRef;
@@ -65,7 +66,7 @@ export const createMrReadTools = (context: MrReadContext) => {
 
     list_changed_files: tool({
       description:
-        'Files changed by the MR with their status and size. When the review is incremental, `isNewSinceLastReview` marks files touched since the last review.',
+        'Files changed by the MR with their status and size. On follow-ups, needsReview includes outstanding work, changed files and affected groups.',
       inputSchema: z.object({}),
       execute: async () =>
         snapshot.changes.map((change) => {
@@ -77,6 +78,9 @@ export const createMrReadTools = (context: MrReadContext) => {
             added: lines.filter((l) => l.kind === 'added').length,
             removed: lines.filter((l) => l.kind === 'removed').length,
             ...(change.isTooLarge && { isTooLarge: true }),
+            ...(context.reviewScope && {
+              needsReview: context.reviewScope.has(change.newPath),
+            }),
             ...(changedSinceLastReview && {
               isNewSinceLastReview: changedSinceLastReview.includes(
                 change.newPath,
