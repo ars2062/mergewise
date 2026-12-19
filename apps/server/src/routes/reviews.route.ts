@@ -15,6 +15,7 @@ import type { DataSource } from 'typeorm';
 import { In } from 'typeorm';
 import { z } from 'zod';
 
+import { canCompact } from '../agent/compact-review.util.js';
 import { recordAudit } from '../audit/audit.service.js';
 import { requireRole } from '../auth/index.js';
 import { currentUser } from '../auth/index.js';
@@ -181,7 +182,9 @@ export const reviewsRoute = async (
   });
   app.post('/api/reviews/:id/:action', operator, async (req, reply) => {
     const { id, action } = idParamsSchema
-      .extend({ action: z.enum(['pause', 'resume', 'continue', 'apply']) })
+      .extend({
+        action: z.enum(['pause', 'resume', 'compact', 'continue', 'apply']),
+      })
       .parse(req.params);
     const user = currentUser(req);
     if (action === 'continue' && user.role !== 'admin')
@@ -247,16 +250,26 @@ export const reviewsRoute = async (
               return conflict('Limits can only increase.');
             Object.assign(old, limits);
           }
+          const cp = JSON.parse(r.checkpoint);
+          const compact =
+            action === 'compact' ||
+            (action === 'continue' &&
+              z.object({ compact: z.boolean().optional() }).parse(req.body)
+                .compact);
+          if (compact && (r.jobType !== 'review' || !canCompact(cp.snap)))
+            return conflict('There are no saved review reads to compact.');
+          if (cp.snap) cp.snap.forceCompact = !!compact;
+          r.checkpoint = JSON.stringify(cp);
           const b = r.progress;
           if (
-            (b.maxSteps <= b.steps && !JSON.parse(r.checkpoint).snap?.done) ||
+            (b.maxSteps <= b.steps && !cp.snap?.done) ||
             b.maxTotalTokens <= r.inputTokens + r.outputTokens ||
             b.timeoutMinutes * 60000 <= b.elapsed
           )
             return conflict('Increase the exhausted limits before continuing.');
           const job = {
             name: r.jobType,
-            data: { ...JSON.parse(r.checkpoint).job, runId: id },
+            data: { ...cp.job, runId: id },
           } as JobRequest;
           if (!(await send(manager, job)))
             return conflict('A job is already waiting. Try again shortly.');
@@ -339,6 +352,11 @@ export const reviewsRoute = async (
         review,
         findings.filter((finding) => finding.state !== 'dropped').length,
       ),
+      canCompact:
+        review.jobType === 'review' &&
+        ['paused', 'exhausted'].includes(review.status) &&
+        !!review.checkpoint &&
+        canCompact(JSON.parse(review.checkpoint).snap),
       progress: review.progress,
       preview: review.preview,
       deliveryMode: review.deliveryMode,

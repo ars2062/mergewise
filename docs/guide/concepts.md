@@ -86,4 +86,8 @@ Open **Projects → your project → Merge requests** to see open GitLab MRs. Ma
 
 Open the latest run to see tokens, steps and active time. **Pause after step** lets the current model step finish. **Resume** uses the last saved checkpoint, including after a server restart. Time spent paused does not count. Project pause blocks new runs and resumes.
 
+**Compact & resume** appears on paused reviews with older file, diff or search results to trim. It works even when automatic compaction is off. A summary can use one model turn. For large manual requests, the model may receive excerpts from each read. If the summary cannot fit or fails, Mergewise trims the results without notes. Findings and the full trace remain available. The run shows the last estimated change in history size.
+
+If the provider reports a context overflow and a saved review has removable results, Mergewise pauses it. Manual compaction can then trim even the newest batch. Used tokens still count. Admins can select **Compact saved context before continuing** when raising limits.
+
 When a budget runs out, an admin can raise the total above usage and choose **Update limits and continue**. This changes only that run. Limits are 10 million tokens, 200 steps and 60 active minutes. If the MR head changed or the run predates checkpoints, start a fresh review. Check GitLab before retrying an interrupted delivery.

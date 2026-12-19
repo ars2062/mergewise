@@ -13,6 +13,7 @@ import {
   type RunAgentOptions,
   type Snapshot,
 } from '../agent/agent.service.js';
+import { canCompact } from '../agent/compact-review.util.js';
 import { redactMemoryTrace } from '../agent/model-input.util.js';
 import type { AiProvider } from '../db/entities/ai-provider.entity.js';
 import { Project } from '../db/entities/project.entity.js';
@@ -156,6 +157,7 @@ export const startJobRun = async (
       records: AgentStepRecord[] = [],
     ) => {
       if (snap) cp.snap = snap;
+      if (snap?.compaction) progress.lastCompaction = snap.compaction;
       run.checkpoint = JSON.stringify(cp);
       run.inputTokens = input + usage.inputTokens;
       run.outputTokens = output + usage.outputTokens;
@@ -196,13 +198,31 @@ export const startJobRun = async (
           offset: base.steps,
           save,
           budget: {
+            reviewCompactAtTokens: options.budget.reviewCompactAtTokens,
             maxSteps: progress.maxSteps - base.steps,
-            maxTotalTokens: progress.maxTotalTokens,
+            maxTotalTokens: progress.maxTotalTokens - input - output,
             timeoutMs: progress.timeoutMinutes * 60000 - progress.elapsed,
           },
         });
         text = result.text;
       } catch (e) {
+        if (
+          !stopped &&
+          fields.jobType === 'review' &&
+          cp.snap &&
+          e instanceof Error &&
+          /context_length_exceeded|maximum context length|context (window|length).*(exceed|too (long|large)|full)|prompt is too long|input is too long/i.test(
+            e.message,
+          ) &&
+          canCompact({ ...cp.snap, contextFull: true })
+        ) {
+          cp.snap.contextFull = true;
+          run.checkpoint = JSON.stringify(cp);
+          await stop(
+            'paused',
+            'The model reached its context limit. Compact and resume to retry with less history.',
+          );
+        }
         if (e instanceof AgentBudgetError) {
           progress.elapsed = progress.timeoutMinutes * 60000;
           await reviews.update(run.id, { progress });

@@ -2,6 +2,7 @@ import {
   Alert,
   Anchor,
   Button,
+  Checkbox,
   Group,
   Loader,
   NumberInput,
@@ -115,9 +116,28 @@ export const RunControls = (props: RunControlsProps) => {
     mutation = useRunMutation(),
     navigate = useNavigate();
   const [changes, setChanges] = useState<Partial<RunLimits>>({});
+  const [compact, setCompact] = useState(false);
+  const summary = run.progress?.lastCompaction;
+  const pendingAction = mutation.isPending
+    ? mutation.variables.path.split('/').pop()
+    : undefined;
   const b = run.progress,
     v = run.preview,
     edit = role !== 'viewer';
+  const needsSteps = run.error === 'Step budget used up' || run.canCompact;
+  const usage = [
+    run.inputTokens + run.outputTokens,
+    needsSteps ? (b?.steps ?? 0) : -1,
+    (b?.elapsed ?? 0) / 60000,
+  ];
+  const limitKeys = ['maxTotalTokens', 'maxSteps', 'timeoutMinutes'] as const;
+  const invalid =
+    b &&
+    limitKeys.some(
+      (key, i) =>
+        (changes[key] ?? b[key]) <= usage[i]! ||
+        (changes[key] ?? b[key]) < b[key],
+    );
   const act = (action: string, body?: unknown) =>
     mutation.mutate({ path: '/reviews/' + run.id + '/' + action, body });
   const start = (body: string) =>
@@ -134,6 +154,24 @@ export const RunControls = (props: RunControlsProps) => {
           Active {(b.elapsed / 60000).toFixed(1)} / {b.timeoutMinutes} min
         </Text>
       )}
+      {summary && (
+        <Text size="sm" c="dimmed" role="status">
+          Last compaction · {summary.summarized ? 'Summarized' : 'Trimmed'}{' '}
+          history from ~{summary.before.toLocaleString()} to ~
+          {summary.after.toLocaleString()} tokens (
+          {Math.round(100 * (1 - summary.after / summary.before))}% smaller)
+        </Text>
+      )}
+      {edit &&
+        run.canCompact &&
+        (run.status === 'paused' || role === 'admin') && (
+          <Alert title="Free up model context">
+            Compacting shortens saved file, diff and search results while
+            keeping findings and the full trace. A summary can use one extra
+            step. If it’s unavailable, the review trims results only. Used
+            tokens still count.
+          </Alert>
+        )}
       {edit && (
         <Group>
           {run.status === 'running' && b && (
@@ -142,9 +180,25 @@ export const RunControls = (props: RunControlsProps) => {
             </Button>
           )}
           {run.status === 'paused' && (
-            <Button loading={mutation.isPending} onClick={() => act('resume')}>
-              Resume
-            </Button>
+            <>
+              <Button
+                loading={pendingAction === 'resume'}
+                disabled={mutation.isPending}
+                onClick={() => act('resume')}
+              >
+                Resume
+              </Button>
+              {run.canCompact && (
+                <Button
+                  variant="light"
+                  loading={pendingAction === 'compact'}
+                  disabled={mutation.isPending}
+                  onClick={() => act('compact')}
+                >
+                  Compact &amp; resume
+                </Button>
+              )}
+            </>
           )}
           {['failed', 'superseded'].includes(run.status) &&
             run.jobType === 'review' && (
@@ -167,13 +221,17 @@ export const RunControls = (props: RunControlsProps) => {
             <Stack>
               <Text fw={600}>Limits for this run only</Text>
               <SimpleGrid cols={{ base: 1, sm: 3 }}>
-                {(
-                  ['maxTotalTokens', 'maxSteps', 'timeoutMinutes'] as const
-                ).map((key, i) => (
+                {limitKeys.map((key, i) => (
                   <NumberInput
                     key={key}
                     label={['Total tokens', 'Steps', 'Minutes'][i]}
                     min={b[key]}
+                    thousandSeparator
+                    error={
+                      (changes[key] ?? b[key]) <= usage[i]!
+                        ? 'Raise above current usage'
+                        : undefined
+                    }
                     max={[10000000, 200, 60][i]}
                     allowDecimal={false}
                     value={changes[key] ?? b[key]}
@@ -183,11 +241,29 @@ export const RunControls = (props: RunControlsProps) => {
                   />
                 ))}
               </SimpleGrid>
+              {run.canCompact && (
+                <Checkbox
+                  label="Compact saved context before continuing"
+                  checked={compact}
+                  onChange={(event) => setCompact(event.currentTarget.checked)}
+                />
+              )}
               <Button
-                loading={mutation.isPending}
-                onClick={() => act('continue', { ...b, ...changes })}
+                loading={pendingAction === 'continue'}
+                disabled={mutation.isPending || !!invalid}
+                onClick={() =>
+                  act('continue', {
+                    maxSteps: b.maxSteps,
+                    maxTotalTokens: b.maxTotalTokens,
+                    timeoutMinutes: b.timeoutMinutes,
+                    ...changes,
+                    compact: !!run.canCompact && compact,
+                  })
+                }
               >
-                Update limits and continue
+                {run.canCompact && compact
+                  ? 'Update limits, compact & resume'
+                  : 'Update limits and continue'}
               </Button>
             </Stack>
           </Paper>

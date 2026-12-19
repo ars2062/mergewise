@@ -112,3 +112,5 @@ The project's Memory tab uses shared memory schemas and the reusable `MemoryEdit
 ### Run controls
 
 The project Merge requests tab links to the latest run. Keep role checks in sync with server routes. Show the original and proposed text before applying manual autofill.
+
+Use the server’s `canCompact` flag for manual review compaction. Offer it alongside resume and in the admin limit form. Show history estimates separately from cumulative usage.
