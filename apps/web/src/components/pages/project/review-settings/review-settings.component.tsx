@@ -30,6 +30,7 @@ const reviewSettingsSchema = projectConfigSchema.pick({
   dismissKeywords: true,
   maxSteps: true,
   maxTotalTokens: true,
+  reviewCompactAtTokens: true,
   timeoutMinutes: true,
 });
 
@@ -134,6 +135,16 @@ export const ReviewSettings = (props: ReviewSettingsProps) => {
             {...form.getInputProps('timeoutMinutes')}
           />
         </Group>
+        <NumberInput
+          label="Compact reviews at (tokens)"
+          description="0 disables compaction. Start at 75% of the model’s context window. Reviews trim older reads and use an extra model turn to summarize them when budget allows."
+          min={0}
+          max={10_000_000}
+          step={1000}
+          thousandSeparator
+          disabled={!canEdit}
+          {...form.getInputProps('reviewCompactAtTokens')}
+        />
         {canEdit && (
           <Group justify="flex-end">
             <Button type="submit" loading={updateProject.isPending}>
