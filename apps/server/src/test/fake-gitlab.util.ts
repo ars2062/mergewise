@@ -11,6 +11,7 @@ export type FakeGitlabOptions = {
   /** Head SHAs returned by successive MR reads; the last one repeats. */
   heads?: string[];
   diff?: string;
+  files?: Record<string, string>;
   isDraft?: boolean;
   labels?: string[];
   title?: string;
@@ -74,6 +75,11 @@ export const stubFakeGitlab = (options: FakeGitlabOptions = {}) => {
     calls.push({ method, path, query: url.searchParams, body });
     const route = `${method} ${path}`;
     const id = () => nextId++;
+    const file =
+      /^GET \/api\/v4\/projects\/3\/repository\/files\/(.+)\/raw$/.exec(route);
+    if (file && options.files && Object.hasOwn(options.files, file[1])) {
+      return new Response(options.files[file[1]]);
+    }
 
     if (route === `GET ${MR}`) {
       const head = heads.length > 1 ? heads.shift()! : heads[0];

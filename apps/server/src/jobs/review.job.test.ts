@@ -136,6 +136,95 @@ describe('review job', () => {
       project = saved;
     });
 
+  it('exhausts the token budget on overlapping reads before reporting', async () => {
+    await useMode('publish', {
+      maxTotalTokens: 60000,
+      maxSteps: 40,
+      reviewCompactAtTokens: 0,
+    });
+    const path = 'src/a.ts';
+    const file = Array.from(
+      { length: 93 },
+      (_, i) => `export const value${i} = ${i};`,
+    ).join('\n');
+    const gitlab = stubFakeGitlab({ files: { [path]: file } });
+    const ranges =
+      '1-93 1-93 1-93 55-93 1-55 55-93 18-50 50-93 1-18 19-49 50-93 1-50 50-93 20-55 56-93 29-48 29-48 1-28 48-93 44-93 1-43 43-93 1-30 30-60 60-93 1-59 55-93 1-47 47-93 1-24 24-70 1-24 24-70 70-93'.split(
+        ' ',
+      );
+    const reads = ranges.map((range) => {
+      const [startLine, endLine] = range.split('-').map(Number);
+      return { tool: 'read_file', input: { path, startLine, endLine } };
+    });
+    const script = scriptedModel([
+      ...reads.map((read) => [read]),
+      [{ tool: 'finish_review', input: { summary: 'Finished' } }],
+    ]);
+    const generate = script.doGenerate.bind(script);
+    const usage: number[] = [];
+    script.doGenerate = async (options) => {
+      const result = await generate(options);
+      const total = 100 * script.doGenerateCalls.length;
+      usage.push(total + (result.usage.outputTokens.total ?? 0));
+      return {
+        ...result,
+        usage: {
+          ...result.usage,
+          inputTokens: { ...result.usage.inputTokens, total, noCache: total },
+        },
+      };
+    };
+    model.current = script;
+    await run();
+
+    const review = (await latestReview())!;
+    expect(review).toMatchObject({
+      status: 'exhausted',
+      error: 'Token budget used up',
+      inputTokens: 59500,
+      outputTokens: 680,
+      progress: { steps: 34 },
+    });
+    const steps = await dataSource.getRepository(ReviewStep).find({
+      where: { reviewId: review.id },
+      order: { position: 'ASC' },
+    });
+    expect(steps).toHaveLength(34);
+    const seen = new Set<number>();
+    let repeated = 0;
+    for (const [i, step] of steps.entries()) {
+      expect(step).toMatchObject({
+        stepNumber: i + 1,
+        toolName: reads[i].tool,
+        input: reads[i].input,
+        isError: false,
+        output: { path, shownLines: ranges[i], totalLines: 93 },
+      });
+      const { shownLines } = step.output as { shownLines: string };
+      const [start, end] = shownLines.split('-').map(Number);
+      for (let line = start; line <= end; line++) {
+        if (seen.has(line)) repeated++;
+        seen.add(line);
+      }
+    }
+    expect(seen.size).toBe(93);
+    expect(repeated).toBe(1368);
+    expect(usage).toHaveLength(34);
+    expect(usage.slice(0, -1).reduce((sum, tokens) => sum + tokens, 0)).toBe(
+      56760,
+    );
+    const promptSizes = script.doGenerateCalls.map(
+      ({ prompt }) => JSON.stringify(prompt).length,
+    );
+    expect(
+      promptSizes.every((size, i) => i === 0 || size > promptSizes[i - 1]),
+    ).toBe(true);
+    expect(
+      await dataSource.getRepository(Finding).countBy({ reviewId: review.id }),
+    ).toBe(0);
+    expect(gitlab.writes()).toHaveLength(0);
+  });
+
   it('requires an admin to continue after token exhaustion and keeps project defaults', async () => {
     await useMode('approval', { maxTotalTokens: 3000000 });
     const script = standardScript();
