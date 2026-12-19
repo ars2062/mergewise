@@ -1,12 +1,14 @@
 import {
   generateText,
   hasToolCall,
-  isStepCount,
   type LanguageModel,
   type ToolSet,
 } from 'ai';
 
+import { compactReview } from './compact-review.util.js';
+
 export type AgentBudget = {
+  reviewCompactAtTokens?: number;
   maxSteps: number;
   maxTotalTokens: number;
   timeoutMs: number;
@@ -22,6 +24,9 @@ export type AgentStepRecord = {
 };
 
 export type Snapshot = {
+  forceCompact?: boolean;
+  contextFull?: boolean;
+  compaction?: { before: number; after: number; summarized: boolean };
   messages: import('ai').ModelMessage[];
   system: string;
   done: boolean;
@@ -65,7 +70,7 @@ export const runAgent = async (options: RunAgentOptions) => {
   const history = options.snapshot?.messages ?? [
     { role: 'user' as const, content: prompt },
   ];
-  const transcript = [...history];
+  let transcript = [...history];
   const prior = options.offset ?? 0;
   const controller = new AbortController();
   let saveError: unknown;
@@ -88,13 +93,63 @@ export const runAgent = async (options: RunAgentOptions) => {
       messages: history,
       tools,
       toolChoice: options.requireStopTool ? 'required' : undefined,
-      prepareStep: options.requireStopTool
-        ? ({ stepNumber }) =>
-            stepNumber >= budget.maxSteps - 1
-              ? { activeTools: stopTools, toolChoice: 'required' }
-              : undefined
-        : undefined,
-      stopWhen: [isStepCount(budget.maxSteps), hasToolCall(...stopTools)],
+      prepareStep: async ({ steps, messages }) => {
+        const force = !!options.snapshot?.forceCompact && stepNumber === 0;
+        const compacted =
+          force || budget.reviewCompactAtTokens
+            ? await compactReview({
+                messages,
+                threshold: budget.reviewCompactAtTokens || 32000,
+                force,
+                includeLatest: force && options.snapshot?.contextFull,
+                previousInput: steps.at(-1)?.usage.inputTokens,
+                model,
+                signal: controller.signal,
+                remainingTokens:
+                  stepNumber + 1 < budget.maxSteps
+                    ? budget.maxTotalTokens -
+                      usage.inputTokens -
+                      usage.outputTokens
+                    : 0,
+              })
+            : undefined;
+        if (compacted) {
+          transcript = [...compacted.messages];
+          if (compacted.usage) {
+            stepNumber++;
+            usage.inputTokens += compacted.usage.inputTokens ?? 0;
+            usage.outputTokens += compacted.usage.outputTokens ?? 0;
+          }
+          await options.save?.(
+            {
+              compaction: compacted.stats,
+              messages: transcript,
+              system: options.snapshot?.system ?? system,
+              done: false,
+              text: '',
+            },
+            usage,
+            stepNumber,
+            [],
+          );
+          if (usage.inputTokens + usage.outputTokens >= budget.maxTotalTokens)
+            throw new AgentBudgetError(
+              'Token budget used up during compaction',
+            );
+        }
+        return {
+          messages: compacted?.messages,
+          ...(options.requireStopTool &&
+            stepNumber >= budget.maxSteps - 1 && {
+              activeTools: stopTools,
+              toolChoice: 'required' as const,
+            }),
+        };
+      },
+      stopWhen: [
+        () => stepNumber >= budget.maxSteps,
+        hasToolCall(...stopTools),
+      ],
       abortSignal: controller.signal,
       maxRetries: 2,
       onStepFinish: async (step) => {
@@ -133,7 +188,7 @@ export const runAgent = async (options: RunAgentOptions) => {
           const done =
             step.toolCalls.some((c) => stopTools.includes(c.toolName)) ||
             !step.toolCalls.length;
-          transcript.push(...step.response.messages);
+          transcript = [...transcript, ...step.response.messages];
           try {
             await options.save(
               {

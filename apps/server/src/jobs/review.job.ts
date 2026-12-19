@@ -242,6 +242,7 @@ export const runReviewJob = async (deps: JobDeps, job: ReviewJob) => {
         },
         budget: {
           maxSteps: config.maxSteps,
+          reviewCompactAtTokens: config.reviewCompactAtTokens,
           maxTotalTokens: config.maxTotalTokens,
           timeoutMs: config.timeoutMinutes * 60_000,
         },

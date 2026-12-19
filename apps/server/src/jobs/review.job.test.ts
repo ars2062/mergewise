@@ -227,44 +227,92 @@ describe('review job', () => {
       await dataSource.getRepository(Finding).countBy({ reviewId: r.id }),
     ).toBe(1);
   });
-  it('continues a saved review without replaying completed steps', async () => {
-    await useMode('draft', { maxSteps: 5 });
+  it('recovers a context overflow by compacting the saved review before retrying', async () => {
+    await useMode('approval');
     const gitlab = stubFakeGitlab();
-    model.current = scriptedModel(
-      Array.from({ length: 5 }, () => [
-        { tool: 'get_file_diff', input: { path: 'src/a.ts' } },
-      ]),
-    );
+    const script = standardScript();
+    const generate = script.doGenerate.bind(script);
+    script.doGenerate = async (request) => {
+      if (script.doGenerateCalls.length)
+        throw new Error('maximum context length exceeded');
+      return generate(request);
+    };
+    model.current = script;
     await run();
     const r = (await latestReview())!;
-    expect(r).toMatchObject({
-      status: 'exhausted',
-      inputTokens: 500,
-      outputTokens: 100,
-    });
+    expect(r.status).toBe('paused');
     expect(gitlab.writes()).toHaveLength(0);
-    const response = await t.inject({
-      method: 'POST',
-      url: '/api/reviews/' + r.id + '/continue',
-      payload: { maxSteps: 10, maxTotalTokens: 1000000, timeoutMinutes: 10 },
-    });
-    expect(response.statusCode).toBe(200);
-    expect(t.sentJobs[0].data).toMatchObject({ runId: r.id });
+    const compact = () =>
+      t.inject({ method: 'POST', url: '/api/reviews/' + r.id + '/compact' });
+    expect((await compact()).statusCode).toBe(200);
+    expect((await compact()).statusCode).toBe(409);
     await dataSource.getRepository(Review).update(r.id, { status: 'running' });
-    model.current = scriptedModel([
+    const resumed = scriptedModel([
       [{ tool: 'finish_review', input: { summary: 'Done' } }],
     ]);
+    model.current = resumed;
     await run({ runId: r.id });
-    expect(await latestReview()).toMatchObject({
-      id: r.id,
-      status: 'completed',
-      inputTokens: 600,
-      checkpoint: null,
-    });
-    expect(
-      await dataSource.getRepository(ReviewStep).countBy({ reviewId: r.id }),
-    ).toBe(6);
+    const result = (await latestReview())!;
+    expect(result.status).toBe('completed');
+    expect(result.progress?.lastCompaction?.after).toBeLessThan(
+      result.progress!.lastCompaction!.before,
+    );
+    expect(JSON.stringify(resumed.doGenerateCalls.at(-1)?.prompt)).toContain(
+      'Earlier result compacted',
+    );
   });
+
+  it.each([false, true])(
+    'continues a saved review without replaying steps (compact=%s)',
+    async (compact) => {
+      await useMode('draft', { maxSteps: 5 });
+      const gitlab = stubFakeGitlab();
+      model.current = scriptedModel(
+        Array.from({ length: 5 }, () => [
+          { tool: 'get_file_diff', input: { path: 'src/a.ts' } },
+        ]),
+      );
+      await run();
+      const r = (await latestReview())!;
+      expect(r).toMatchObject({
+        status: 'exhausted',
+        inputTokens: 500,
+        outputTokens: 100,
+      });
+      expect(gitlab.writes()).toHaveLength(0);
+      const response = await t.inject({
+        method: 'POST',
+        url: '/api/reviews/' + r.id + '/continue',
+        payload: {
+          compact,
+          maxSteps: 10,
+          maxTotalTokens: 1000000,
+          timeoutMinutes: 10,
+        },
+      });
+      expect(response.statusCode).toBe(200);
+      expect(
+        JSON.parse((await latestReview())!.checkpoint!).snap.forceCompact,
+      ).toBe(compact);
+      expect(t.sentJobs[0].data).toMatchObject({ runId: r.id });
+      await dataSource
+        .getRepository(Review)
+        .update(r.id, { status: 'running' });
+      model.current = scriptedModel([
+        [{ tool: 'finish_review', input: { summary: 'Done' } }],
+      ]);
+      await run({ runId: r.id });
+      expect(await latestReview()).toMatchObject({
+        id: r.id,
+        status: 'completed',
+        inputTokens: 600,
+        checkpoint: null,
+      });
+      expect(
+        await dataSource.getRepository(ReviewStep).countBy({ reviewId: r.id }),
+      ).toBe(6);
+    },
+  );
   it('posts draft notes in draft mode and keeps the guardrails in the trace', async () => {
     await useMode('draft');
     const gitlab = stubFakeGitlab();
