@@ -21,6 +21,7 @@ import { ReviewStep } from '../db/entities/review-step.entity.js';
 import { ScmConnection } from '../db/entities/scm-connection.entity.js';
 import { createTestApp, type TestApp } from '../test/app.util.js';
 import { fakeDiscussion, stubFakeGitlab } from '../test/fake-gitlab.util.js';
+import { readMetrics } from '../test/review-score.util.js';
 import { scriptedModel } from '../test/scripted-model.util.js';
 import type { ReviewJob } from './job.type.js';
 import { failInterruptedReviews, runReviewJob } from './review.job.js';
@@ -318,6 +319,7 @@ describe('review job', () => {
       order: { position: 'ASC' },
     });
     expect(steps).toHaveLength(7);
+    expect(readMetrics(steps)).toMatchObject({ lines: 93, repeated: 0 });
     expect(steps[0].output).toMatchObject({ path, shownLines: '1-93' });
     for (const step of steps.slice(1, 6))
       expect(step.output).toMatchObject({ alreadyRead: true });

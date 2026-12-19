@@ -12,7 +12,7 @@ export type FakeGitlabOptions = {
   heads?: string[];
   diff?: string;
   comparison?: string[] | null;
-  extraDiffs?: { path: string; diff: string }[];
+  extraDiffs?: { path: string; diff: string; isNew?: boolean }[];
   files?: Record<string, string>;
   isDraft?: boolean;
   labels?: string[];
@@ -109,10 +109,10 @@ export const stubFakeGitlab = (options: FakeGitlabOptions = {}) => {
           renamed_file: false,
           diff: options.diff ?? FAKE_DIFF,
         },
-        ...(options.extraDiffs ?? []).map(({ path, diff }) => ({
+        ...(options.extraDiffs ?? []).map(({ path, diff, isNew }) => ({
           old_path: path,
           new_path: path,
-          new_file: true,
+          new_file: isNew ?? true,
           deleted_file: false,
           renamed_file: false,
           diff,

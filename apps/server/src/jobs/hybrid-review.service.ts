@@ -121,7 +121,7 @@ export const runHybridReview = async (
       const instruction = final
         ? 'Report the overall review from saved results. Call finish_review. Mention unfinished work.'
         : kind === 'verify'
-          ? 'Compare interactions between groups. Read current diffs or files from each group. Check contracts and callers. Submit verified findings, then call finish_review with the result of the comparison.'
+          ? 'Compare interactions between groups. Check contracts and callers using current evidence from each group. Start with focused read_file ranges around the relevant interfaces. Read full diffs when needed for context or removed lines. Inspect the results before finishing. Submit verified findings, then call finish_review with the result of the comparison.'
           : 'Review only the assigned files. Complete validated work with complete_review_task. Use finish_review to summarize this group.';
       const context = reviewContext(progress, coverage.notes, state.report);
       await runner.agent(
