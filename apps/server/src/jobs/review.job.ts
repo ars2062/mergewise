@@ -38,6 +38,7 @@ import {
   describeError,
   type JobDeps,
   loadJobContext,
+  PartialReviewError,
   startJobRun,
 } from './job-run.util.js';
 
@@ -204,7 +205,14 @@ export const runReviewJob = async (deps: JobDeps, job: ReviewJob) => {
     const memorySystem = config.memoryEnabled
       ? `\n\n${MEMORY_GUIDANCE}${config.semanticEnabled && config.indexCode ? ' Use search_project_knowledge to locate related implementations and check their context before drawing conclusions.' : ''}`
       : '';
-    const result = await execute(
+    const findingRepo = dataSource.getRepository(Finding);
+    const saved = await findingRepo.find({
+      where: { reviewId: review.id },
+      order: { createdAt: 'ASC' },
+    });
+    const recorded = new Set(saved.map((f) => f.fingerprint));
+    let reason: string | null = null;
+    await execute(
       {
         model: createLanguageModel(project.aiProvider),
         system: fragments
@@ -266,29 +274,84 @@ export const runReviewJob = async (deps: JobDeps, job: ReviewJob) => {
         stopTools: STOP_TOOLS,
         onStep: recordSteps,
         recordCoverage: coverage.record,
-        prepareReviewStep: coverage.prepare,
+        saveFindings: async (manager) => {
+          const fresh = report.findings.filter(
+            (f) => !recorded.has(f.fingerprint),
+          );
+          if (!fresh.length) return;
+          const rows = await manager.save(
+            Finding,
+            fresh.map((f) =>
+              findingRepo.create({
+                ...f,
+                reviewId: review.id,
+                state: 'pending',
+              }),
+            ),
+          );
+          for (const row of rows) recorded.add(row.fingerprint);
+          saved.push(...rows);
+        },
+        prepareReviewStep: (messages, instructions) => {
+          const outstanding = savedCoverage?.uncheckedFiles;
+          if (outstanding) {
+            const done = new Set(
+              savedCoverage.groups.flatMap((group) => group.files),
+            );
+            const remaining = outstanding.filter((path) => !done.has(path));
+            instructions += remaining.length
+              ? '\n\nResume the partial review. Inspect these outstanding changes without repeating recorded findings.\n' +
+                wrapUntrusted('unchecked files', JSON.stringify(remaining))
+              : '\n\nAll groups have been reviewed. Submit any remaining verified findings and finish the review.';
+          }
+          return coverage.prepare(messages, instructions);
+        },
       },
       { report, fixed, proposals },
-    );
+    ).catch((error) => {
+      if (!(error instanceof PartialReviewError)) throw error;
+      reason = error.message;
+    });
     if (memoryFailures.length)
       throw new Error(
         'Project memory could not be read; the run was stopped.',
         { cause: memoryFailures[0] },
       );
-    review.inputTokens = result.usage.inputTokens;
-    review.outputTokens = result.usage.outputTokens;
-    review.summary =
-      report.summary ?? (result.text.trim().slice(0, 500) || null);
+    const progress = review.progress?.coverage;
+    const completed = new Set(progress?.groups.flatMap((group) => group.files));
+    const unchecked = changes
+      .filter(
+        (change) =>
+          (!changedSince ||
+            changedSince.includes(change.newPath) ||
+            changedSince.includes(change.oldPath)) &&
+          !completed.has(change.newPath),
+      )
+      .map((change) => change.newPath);
+    if (progress) progress.uncheckedFiles = unchecked;
+    if (unchecked.length) reason ??= 'Some changed files remain unchecked.';
+    if (!report.summary?.trim())
+      reason ??= 'The reviewer did not submit a final summary.';
+    const partial = reason !== null;
+    review.summary = partial
+      ? unchecked.length
+        ? `Partial review. ${unchecked.length} ${unchecked.length === 1 ? 'file remains' : 'files remain'} unchecked.`
+        : 'Partial review. All file groups were checked, but final reporting is incomplete.'
+      : report.summary;
+    if (partial) report.summary = null;
 
     const current = await scm.getMergeRequest(mrRef);
     if (current.state !== 'opened') {
       await finish({ status: 'superseded', error: 'MR closed' });
       return;
     }
-    if (current.diffRefs.headSha !== headSha) {
+    if (
+      current.diffRefs.headSha !== headSha ||
+      current.diffRefs.baseSha !== mr.diffRefs.baseSha
+    ) {
       await finish({
         status: 'superseded',
-        error: `The MR head moved to ${current.diffRefs.headSha.slice(0, 8)} during the review.`,
+        error: `The MR revision changed during the review. Current head: ${current.diffRefs.headSha.slice(0, 8)}.`,
       });
       await enqueueJobs(queue, [
         {
@@ -306,31 +369,29 @@ export const runReviewJob = async (deps: JobDeps, job: ReviewJob) => {
     const alreadyPosted = job.runId
       ? await loadKnownFingerprints(dataSource, project.id, job.mrIid)
       : new Set<string>();
-    const findingRepo = dataSource.getRepository(Finding);
-    const { keep, drop } = selectFindingsToPost(
-      report.findings.filter((f) => !alreadyPosted.has(f.fingerprint)),
-      config.maxComments,
+    const pending = saved.filter((f) => f.state === 'pending');
+    const slots = Math.max(
+      0,
+      config.maxComments - saved.filter((f) => f.state === 'posted').length,
     );
-    const previousFindings = await findingRepo.findBy({ reviewId: review.id });
-    const saved = previousFindings.length
-      ? previousFindings
-      : await findingRepo.save([
-          ...keep.map((f) =>
-            findingRepo.create({ ...f, reviewId: review.id, state: 'pending' }),
-          ),
-          ...drop.map((f) =>
-            findingRepo.create({
-              ...f,
-              reviewId: review.id,
-              state: 'dropped',
-              dropReason: `Over the limit of ${config.maxComments} comments`,
-            }),
-          ),
-        ]);
+    const { drop } = selectFindingsToPost(
+      pending.filter((f) => !alreadyPosted.has(f.fingerprint)),
+      slots,
+    );
+    for (const finding of pending) {
+      if (alreadyPosted.has(finding.fingerprint)) {
+        finding.state = 'dropped';
+        finding.dropReason = 'Already posted or dismissed';
+      } else if (drop.includes(finding)) {
+        finding.state = 'dropped';
+        finding.dropReason = `Over the limit of ${config.maxComments} comments`;
+      }
+    }
+    await findingRepo.save(pending.filter((f) => f.state === 'dropped'));
     const toPost = saved.filter((f) => f.state === 'pending');
 
-    if (!config.dryRun) {
-      if (fixed.length > 0 && botUsername) {
+    if (!config.dryRun && !review.isDryRun) {
+      if (!partial && fixed.length > 0 && botUsername) {
         const linked = await linkBotThreads(
           dataSource,
           { projectId: project.id, mrIid: job.mrIid, botUsername },
@@ -368,16 +429,21 @@ export const runReviewJob = async (deps: JobDeps, job: ReviewJob) => {
             ),
           );
         if (project.deliveryMode === 'publish') {
-          await deliver('summary', () =>
-            upsertSummaryNote(
-              delivery,
-              saved.filter((f) => f.state === 'posted'),
-            ),
+          await deliver(
+            partial ? 'partial-summary:' + review.progress?.steps : 'summary',
+            () =>
+              upsertSummaryNote(
+                delivery,
+                saved.filter((f) => f.state === 'posted'),
+                partial,
+              ),
           );
         }
       }
     }
-    await finish({ status: 'completed' }, async (manager) => {
+    const status = partial ? 'partial' : 'completed';
+    await finish({ status, error: reason }, async (manager) => {
+      if (partial) return;
       await persistMemoryProposals({
         dataSource,
         manager,
@@ -393,7 +459,7 @@ export const runReviewJob = async (deps: JobDeps, job: ReviewJob) => {
       });
     });
     await plugins?.afterReview({
-      status: 'completed',
+      status,
       summary: review.summary,
       findings: saved.map((finding) => ({
         tag: finding.tag,

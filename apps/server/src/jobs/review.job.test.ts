@@ -76,7 +76,10 @@ const standardScript = () =>
         },
       },
     ],
-    [{ tool: 'finish_review', input: { summary: 'Bumps a and adds b.' } }],
+    [
+      completeGroup('src/a.ts'),
+      { tool: 'finish_review', input: { summary: 'Bumps a and adds b.' } },
+    ],
   ]);
 
 describe('review job', () => {
@@ -229,7 +232,7 @@ describe('review job', () => {
 
   it('supersedes a resumed review before using evidence from another revision', async () => {
     await useMode('approval', { maxSteps: 5 });
-    const gitlab = stubFakeGitlab({ heads: ['head1', 'head2'] });
+    const gitlab = stubFakeGitlab({ heads: ['head1', 'head1', 'head2'] });
     model.current = scriptedModel(
       Array.from({ length: 5 }, () => [
         { tool: 'get_file_diff', input: { path: 'src/a.ts' } },
@@ -237,7 +240,7 @@ describe('review job', () => {
     );
     await run();
     const review = (await latestReview())!;
-    expect(review.status).toBe('exhausted');
+    expect(review.status).toBe('partial');
     expect(review.progress?.coverage?.headSha).toBe('head1');
     const resumed = scriptedModel([[completeGroup('src/a.ts')]]);
     model.current = resumed;
@@ -253,7 +256,7 @@ describe('review job', () => {
     expect(gitlab.writes()).toHaveLength(0);
   });
 
-  it('pauses the 34-read loop after redirecting and restricting investigation', async () => {
+  it('partially finalizes the 34-read loop after redirecting and restricting investigation', async () => {
     await useMode('publish', {
       maxTotalTokens: 60000,
       maxSteps: 40,
@@ -296,7 +299,7 @@ describe('review job', () => {
 
     const review = (await latestReview())!;
     expect(review).toMatchObject({
-      status: 'paused',
+      status: 'partial',
       error: expect.stringContaining('Review stalled'),
       inputTokens: 2800,
       outputTokens: 140,
@@ -338,7 +341,9 @@ describe('review job', () => {
     expect(
       await dataSource.getRepository(Finding).countBy({ reviewId: review.id }),
     ).toBe(0);
-    expect(gitlab.writes()).toHaveLength(0);
+    expect(gitlab.writes()).toHaveLength(1);
+    expect(gitlab.writes()[0].body?.body).toContain('partially reviewed');
+    expect(gitlab.writes()[0].body?.body).not.toContain('nothing to flag');
     const resumed = scriptedModel([
       [{ tool: 'get_file_diff', input: { path } }],
       [completeGroup(path)],
@@ -414,7 +419,7 @@ describe('review job', () => {
     ]);
     await run();
     const review = (await latestReview())!;
-    expect(review.status).toBe('completed');
+    expect(review.status).toBe('partial');
     expect(review.progress?.lastCompaction).toBeDefined();
     expect(
       gitlab.calls.filter((call) => call.path.endsWith('/src/a.ts/raw')),
@@ -458,6 +463,197 @@ describe('review job', () => {
     expect((await latestReview())?.status).toBe('completed');
   });
 
+  it.each([
+    ['approval', false],
+    ['draft', false],
+    ['publish', false],
+    ['publish', true],
+  ] as const)(
+    'delivers partial findings once across continuation in %s mode (dry=%s)',
+    async (mode, dryRun) => {
+      await useMode(mode, { maxSteps: 5, dryRun, maxComments: 2 });
+      const gitlab = stubFakeGitlab();
+      const finding = (comment: string) => ({
+        tool: 'add_finding',
+        input: { category: 'correctness', comment, path: 'src/a.ts', line: 3 },
+      });
+      const first = scriptedModel([
+        [{ tool: 'get_file_diff', input: { path: 'src/a.ts' } }],
+        [finding(BUG)],
+        [{ tool: 'get_mr_overview', input: {} }],
+        [{ tool: 'list_discussions', input: {} }],
+        [{ tool: 'get_file_diff', input: { path: 'src/a.ts' } }],
+      ]);
+      model.current = first;
+      await run();
+      const partial = (await latestReview())!;
+      expect(partial).toMatchObject({
+        status: 'partial',
+        error: 'Step budget used up',
+        progress: { coverage: { uncheckedFiles: ['src/a.ts'] } },
+      });
+      expect(partial.finishedAt).toBeTruthy();
+      expect(partial.checkpoint).toBeTruthy();
+      expect(first.doGenerateCalls[4].tools?.map((t) => t.name)).not.toContain(
+        'read_file',
+      );
+      const repo = dataSource.getRepository(Finding);
+      const initial = await repo.findBy({ reviewId: partial.id });
+      expect(initial).toHaveLength(1);
+      const auto = !dryRun && mode !== 'approval';
+      expect(initial[0].state).toBe(auto ? 'posted' : 'pending');
+      const inbox = (await t.inject({ url: '/api/inbox' })).json();
+      expect(inbox).toHaveLength(mode === 'approval' ? 1 : 0);
+      if (mode === 'approval') {
+        expect(inbox[0].isPartial).toBe(true);
+        await t.inject({
+          method: 'PATCH',
+          url: '/api/findings/' + initial[0].id,
+          payload: { state: 'rejected' },
+        });
+      }
+      if (!auto) expect(gitlab.writes()).toHaveLength(0);
+      if (mode === 'publish' && !dryRun)
+        expect(gitlab.writes()[1].body?.body).toContain('partially reviewed');
+      const resume = await t.inject({
+        method: 'POST',
+        url: '/api/reviews/' + partial.id + '/continue',
+        payload: { maxSteps: 12, maxTotalTokens: 1000000, timeoutMinutes: 10 },
+      });
+      expect(resume.statusCode).toBe(200);
+      await dataSource
+        .getRepository(Review)
+        .update(partial.id, { status: 'running' });
+      const continuation = scriptedModel([
+        [finding(BUG), finding('question: Should b be exported?')],
+        [completeGroup('src/a.ts')],
+        [{ tool: 'finish_review', input: { summary: 'Checked all changes.' } }],
+      ]);
+      model.current = continuation;
+      await run({ runId: partial.id });
+      expect(JSON.stringify(continuation.doGenerateCalls[0].prompt)).toContain(
+        'Resume the partial review',
+      );
+      expect(await latestReview()).toMatchObject({
+        status: 'completed',
+        checkpoint: null,
+        error: null,
+        progress: { coverage: { uncheckedFiles: [] } },
+      });
+      const all = await repo.findBy({ reviewId: partial.id });
+      expect(all).toHaveLength(2);
+      expect(all.find((f) => f.id === initial[0].id)?.state).toBe(
+        mode === 'approval' ? 'rejected' : initial[0].state,
+      );
+      const comments = gitlab
+        .writes()
+        .filter((call) => /\/(draft_notes|discussions)$/.test(call.path));
+      expect(comments).toHaveLength(auto ? 2 : 0);
+      if (auto) {
+        expect(JSON.stringify(comments[0].body)).toContain(BUG);
+        expect(JSON.stringify(comments[1].body)).toContain(
+          'Should b be exported?',
+        );
+      }
+      if (mode === 'publish' && !dryRun) {
+        expect(gitlab.writes().at(-1)?.method).toBe('PUT');
+        expect(gitlab.writes().at(-1)?.body?.body).toContain('2 comments');
+      } else if (!auto) expect(gitlab.writes()).toHaveLength(0);
+    },
+  );
+
+  it.each(['token', 'time'])(
+    'reserves the end of the %s budget for reporting',
+    async (resource) => {
+      await useMode('approval', { maxTotalTokens: 10000, timeoutMinutes: 1 });
+      stubFakeGitlab();
+      const script = scriptedModel([
+        [{ tool: 'get_file_diff', input: { path: 'src/a.ts' } }],
+        [
+          completeGroup('src/a.ts'),
+          { tool: 'finish_review', input: { summary: 'Checked all changes.' } },
+        ],
+      ]);
+      const generate = script.doGenerate.bind(script);
+      const now = Date.now();
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+      script.doGenerate = async (request) => {
+        const result = await generate(request);
+        if (script.doGenerateCalls.length === 1) {
+          if (resource === 'time') clock.mockReturnValue(now + 55000);
+          else
+            return {
+              ...result,
+              usage: {
+                ...result.usage,
+                inputTokens: {
+                  ...result.usage.inputTokens,
+                  total: 4000,
+                  noCache: 4000,
+                },
+              },
+            };
+        }
+        return result;
+      };
+      model.current = script;
+      try {
+        await run();
+      } finally {
+        clock.mockRestore();
+      }
+      expect(
+        script.doGenerateCalls[1].tools?.map((t) => t.name).sort(),
+      ).toEqual(['add_finding', 'complete_review_task', 'finish_review']);
+      expect(await latestReview()).toMatchObject({
+        status: 'completed',
+        checkpoint: null,
+      });
+    },
+  );
+
+  it('keeps accepted findings when the clock expires before the reviewer can finish', async () => {
+    await useMode('draft', { timeoutMinutes: 1 });
+    const gitlab = stubFakeGitlab();
+    const script = standardScript();
+    const generate = script.doGenerate.bind(script);
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+    script.doGenerate = async (request) => {
+      const result = await generate(request);
+      if (script.doGenerateCalls.length === 2)
+        clock.mockReturnValue(now + 61000);
+      return result;
+    };
+    model.current = script;
+    try {
+      await run();
+    } finally {
+      clock.mockRestore();
+    }
+    expect(await latestReview()).toMatchObject({
+      status: 'partial',
+      error: 'Time budget used up',
+    });
+    expect(gitlab.writes().map((call) => call.body?.note)).toEqual([BUG]);
+  });
+
+  it('keeps a text-only exit resumable even after all groups were checked', async () => {
+    await useMode('approval');
+    stubFakeGitlab();
+    model.current = scriptedModel([
+      [{ tool: 'get_file_diff', input: { path: 'src/a.ts' } }],
+      [completeGroup('src/a.ts')],
+    ]);
+    await run();
+    const review = (await latestReview())!;
+    expect(review).toMatchObject({
+      status: 'partial',
+      error: expect.stringContaining('final summary'),
+    });
+    expect(JSON.parse(review.checkpoint!).snap.done).toBe(false);
+  });
+
   it('requires an admin to continue after token exhaustion and keeps project defaults', async () => {
     await useMode('approval', { maxTotalTokens: 3000000 });
     const script = standardScript();
@@ -477,7 +673,7 @@ describe('review job', () => {
     await run();
     const r = (await latestReview())!;
     expect(r).toMatchObject({
-      status: 'exhausted',
+      status: 'partial',
       inputTokens: 3000001,
       outputTokens: 20,
     });
@@ -530,6 +726,10 @@ describe('review job', () => {
     await run();
     const r = (await latestReview())!;
     expect(r).toMatchObject({ status: 'paused', inputTokens: 200 });
+    expect(
+      await dataSource.getRepository(Finding).countBy({ reviewId: r.id }),
+    ).toBe(1);
+    expect((await t.inject({ url: '/api/inbox' })).json()).toEqual([]);
     expect(gitlab.writes()).toHaveLength(0);
     const repo = dataSource.getRepository(Review);
     await repo.update(r.id, { status: 'running' });
@@ -570,7 +770,10 @@ describe('review job', () => {
     expect((await compact()).statusCode).toBe(409);
     await dataSource.getRepository(Review).update(r.id, { status: 'running' });
     const resumed = scriptedModel([
-      [{ tool: 'finish_review', input: { summary: 'Done' } }],
+      [
+        completeGroup('src/a.ts'),
+        { tool: 'finish_review', input: { summary: 'Done' } },
+      ],
     ]);
     model.current = resumed;
     await run({ runId: r.id });
@@ -597,13 +800,13 @@ describe('review job', () => {
         [{ tool: 'get_mr_overview', input: {} }],
         [{ tool: 'list_changed_files', input: {} }],
         [{ tool: 'get_file_diff', input: { path: 'src/a.ts' } }],
-        [completeGroup('src/a.ts')],
         [{ tool: 'get_file_diff', input: { path: 'src/b.ts' } }],
+        [completeGroup('src/a.ts')],
       ]);
       await run();
       const r = (await latestReview())!;
       expect(r).toMatchObject({
-        status: 'exhausted',
+        status: 'partial',
         inputTokens: 500,
         outputTokens: 100,
       });
@@ -639,7 +842,7 @@ describe('review job', () => {
         progress: {
           coverage: {
             groups: [
-              { files: ['src/a.ts'], stepNumber: 4 },
+              { files: ['src/a.ts'], stepNumber: 5 },
               { files: ['src/b.ts'], stepNumber: 7 },
             ],
           },
@@ -701,6 +904,7 @@ describe('review job', () => {
       ['add_finding', false],
       ['add_finding', true],
       ['add_finding', true],
+      ['complete_review_task', false],
       ['finish_review', false],
     ]);
     expect(JSON.stringify(steps[2].output)).toContain('must start with a tag');
@@ -843,7 +1047,11 @@ describe('review job', () => {
     vi.unstubAllGlobals();
 
     model.current = scriptedModel([
-      [{ tool: 'finish_review', input: { summary: 'Nothing new.' } }],
+      [{ tool: 'get_file_diff', input: { path: 'src/a.ts' } }],
+      [
+        completeGroup('src/a.ts'),
+        { tool: 'finish_review', input: { summary: 'Nothing new.' } },
+      ],
     ]);
     const gitlab = stubFakeGitlab({ heads: ['head2'] });
     await run({ mode: 'incremental' });
@@ -879,7 +1087,11 @@ describe('review job', () => {
           input: { discussionId: 'd6', reason: 'not mine' },
         },
       ],
-      [{ tool: 'finish_review', input: { summary: 'Fix looks right.' } }],
+      [{ tool: 'get_file_diff', input: { path: 'src/a.ts' } }],
+      [
+        completeGroup('src/a.ts'),
+        { tool: 'finish_review', input: { summary: 'Fix looks right.' } },
+      ],
     ]);
     const gitlab = stubFakeGitlab({
       heads: ['head2'],

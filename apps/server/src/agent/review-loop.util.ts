@@ -2,7 +2,7 @@ import type { ModelMessage } from 'ai';
 
 const REDIRECT_AFTER = 3;
 const RESTRICT_AFTER = 5;
-export const PAUSE_AFTER = RESTRICT_AFTER + 1;
+export const FINALIZE_AFTER = RESTRICT_AFTER + 1;
 
 export const reviewGuidance = (stalled: number, system: string) => {
   if (stalled < REDIRECT_AFTER) return { system };

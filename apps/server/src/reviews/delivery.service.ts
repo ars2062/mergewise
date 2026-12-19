@@ -84,15 +84,18 @@ const countByTag = (findings: Finding[]) => {
 export const upsertSummaryNote = async (
   context: Omit<DeliveryContext, 'snapshot'>,
   posted: Finding[],
+  partial = false,
 ) => {
   const { dataSource, scm, mrRef, review } = context;
   const comments = dataSource.getRepository(ReviewComment);
   const sha = review.headSha.slice(0, 8);
   const counts = posted.length
     ? `${posted.length} comment${posted.length === 1 ? '' : 's'} (${countByTag(posted)})`
-    : 'nothing to flag';
+    : partial
+      ? 'no comments posted so far'
+      : 'nothing to flag';
   const body = [
-    `mergewise reviewed ${sha}: ${counts}.`,
+    `mergewise ${partial ? 'partially reviewed' : 'reviewed'} ${sha}: ${counts}.`,
     review.summary ?? '',
     SUMMARY_MARKER,
   ]

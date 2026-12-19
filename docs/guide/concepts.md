@@ -86,7 +86,11 @@ Open **Projects → your project → Merge requests** to see open GitLab MRs. Ma
 
 Open the latest run to see tokens, steps and active time. **Pause after step** lets the current model step finish. **Resume** uses the last saved checkpoint, including after a server restart. Time spent paused does not count. Project pause blocks new runs and resumes.
 
-**Compact & resume** appears on paused reviews with older file, diff or search results to trim. It works even when automatic compaction is off. A summary can use one model turn. For large manual requests, the model may receive excerpts from each read. If the summary cannot fit or fails, Mergewise trims the results without notes. Findings and the full trace remain available. The run shows the last estimated change in history size.
+A **Partial review** means the reviewer ran out of budget, stopped making progress or ended before it confirmed all changes and submitted a summary. Open the run to see unchecked files. Zero comments on a partial review leave those changes unverified.
+
+Mergewise saves accepted findings after each step. When a partial review ends, approval projects show the findings in the inbox. Draft and publish projects send them to GitLab. Dry runs keep them in Mergewise. If budget remains, choose **Resume** to continue on the same revision. Previously posted comments count toward the run’s limit, and dismissed findings stay dismissed.
+
+**Compact & resume** appears on paused or partial reviews with older file, diff or search results to trim. It works even when automatic compaction is off. A summary can use one model turn. For large manual requests, the model may receive excerpts from each read. If the summary cannot fit or fails, Mergewise trims the results without notes. Findings and the full trace remain available. The run shows the last estimated change in history size.
 
 If the provider reports a context overflow and a saved review has removable results, Mergewise pauses it. Manual compaction can then trim even the newest batch. Used tokens still count. Admins can select **Compact saved context before continuing** when raising limits.
 

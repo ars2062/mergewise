@@ -97,6 +97,8 @@ export const createReviewReportTools = (context: ReviewReportContext) => {
       inputSchema: z.object({
         summary: z
           .string()
+          .trim()
+          .min(1)
           .max(500)
           .describe('One line on what the MR does and how it looks.'),
       }),

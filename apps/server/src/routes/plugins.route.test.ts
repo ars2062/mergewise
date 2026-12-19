@@ -31,7 +31,10 @@ import { runReviewJob } from '../jobs/review.job.js';
 import { createTestApp, type TestApp } from '../test/app.util.js';
 import { stubFakeGitlab } from '../test/fake-gitlab.util.js';
 import { createJobFixtures } from '../test/job.util.js';
-import { scriptedModel } from '../test/scripted-model.util.js';
+import {
+  reviewCompletion,
+  scriptedModel,
+} from '../test/scripted-model.util.js';
 
 const model = vi.hoisted(() => ({ current: null as LanguageModel | null }));
 
@@ -211,7 +214,7 @@ describe('plugins', () => {
           input: { name: 'review-helper', file: 'checklist.md' },
         },
       ],
-      [{ tool: 'finish_review', input: { summary: 'ok' } }],
+      ...reviewCompletion,
     ]);
     await review();
     expect(systemPrompt()).toContain(
@@ -243,9 +246,7 @@ describe('plugins', () => {
       projectMode: 'always',
     });
 
-    model.current = scriptedModel([
-      [{ tool: 'finish_review', input: { summary: 'ok' } }],
-    ]);
+    model.current = scriptedModel([...reviewCompletion]);
     await review();
     expect(systemPrompt()).toContain('### review-helper');
     expect(systemPrompt()).toContain('find try/catch');
@@ -337,7 +338,7 @@ describe('plugins', () => {
   it('runs the plugin tool, prompt fragment and hooks in a review', async () => {
     model.current = scriptedModel([
       [{ tool: 'fixture__echo', input: { text: 'there' } }],
-      [{ tool: 'finish_review', input: { summary: 'ok' } }],
+      ...reviewCompletion,
     ]);
     await review();
     expect(systemPrompt()).toContain('Fixture rule: flag every TODO.');

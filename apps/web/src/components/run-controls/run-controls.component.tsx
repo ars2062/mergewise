@@ -124,13 +124,20 @@ export const RunControls = (props: RunControlsProps) => {
   const b = run.progress,
     v = run.preview,
     edit = role !== 'viewer';
-  const needsSteps = run.error === 'Step budget used up' || run.canCompact;
+  const needsSteps =
+    run.status === 'partial' ||
+    run.error === 'Step budget used up' ||
+    run.canCompact;
   const usage = [
     run.inputTokens + run.outputTokens,
     needsSteps ? (b?.steps ?? 0) : -1,
     (b?.elapsed ?? 0) / 60000,
   ];
   const limitKeys = ['maxTotalTokens', 'maxSteps', 'timeoutMinutes'] as const;
+  const partial = run.status === 'partial';
+  const canResume =
+    run.status === 'paused' ||
+    (partial && b && limitKeys.every((key, i) => b[key] > usage[i]!));
   const invalid =
     b &&
     limitKeys.some(
@@ -147,6 +154,15 @@ export const RunControls = (props: RunControlsProps) => {
     );
   return (
     <Stack gap="xs">
+      {partial && !!b?.coverage?.uncheckedFiles?.length && (
+        <Alert color="orange" title="Unchecked changes">
+          {b.coverage.uncheckedFiles.map((path) => (
+            <Text key={path} size="sm">
+              {path}
+            </Text>
+          ))}
+        </Alert>
+      )}
       {b && (
         <Text size="sm">
           Tokens {(run.inputTokens + run.outputTokens).toLocaleString()} /{' '}
@@ -162,16 +178,13 @@ export const RunControls = (props: RunControlsProps) => {
           {Math.round(100 * (1 - summary.after / summary.before))}% smaller)
         </Text>
       )}
-      {edit &&
-        run.canCompact &&
-        (run.status === 'paused' || role === 'admin') && (
-          <Alert title="Free up model context">
-            Compacting shortens saved file, diff and search results while
-            keeping findings and the full trace. A summary can use one extra
-            step. If it’s unavailable, the review trims results only. Used
-            tokens still count.
-          </Alert>
-        )}
+      {edit && run.canCompact && (canResume || role === 'admin') && (
+        <Alert title="Free up model context">
+          Compacting shortens saved file, diff and search results while keeping
+          findings and the full trace. A summary can use one extra step. If it’s
+          unavailable, the review trims results only. Used tokens still count.
+        </Alert>
+      )}
       {edit && (
         <Group>
           {run.status === 'running' && b && (
@@ -179,7 +192,7 @@ export const RunControls = (props: RunControlsProps) => {
               Pause after step
             </Button>
           )}
-          {run.status === 'paused' && (
+          {canResume && (
             <>
               <Button
                 loading={pendingAction === 'resume'}
@@ -211,12 +224,13 @@ export const RunControls = (props: RunControlsProps) => {
             )}
         </Group>
       )}
-      {run.status === 'exhausted' && role !== 'admin' && (
-        <Text>An admin can increase this run’s limits to continue.</Text>
-      )}
+      {(run.status === 'exhausted' || (partial && !canResume)) &&
+        role !== 'admin' && (
+          <Text>An admin can increase this run’s limits to continue.</Text>
+        )}
       {b &&
         role === 'admin' &&
-        ['paused', 'exhausted'].includes(run.status) && (
+        ['paused', 'exhausted', 'partial'].includes(run.status) && (
           <Paper withBorder p="md">
             <Stack>
               <Text fw={600}>Limits for this run only</Text>

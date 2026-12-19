@@ -9,7 +9,7 @@ import {
 } from '../../scm/index.js';
 import type { AgentStepRecord } from '../agent.service.js';
 import {
-  PAUSE_AFTER,
+  FINALIZE_AFTER,
   reviewGuidance,
   visibleReads,
 } from '../review-loop.util.js';
@@ -71,7 +71,7 @@ export const createReviewCoverage = (
     inspections: [],
     groups: [],
   };
-  if ((coverage.stalledSteps ?? 0) >= PAUSE_AFTER) coverage.stalledSteps = 0;
+  if ((coverage.stalledSteps ?? 0) >= FINALIZE_AFTER) coverage.stalledSteps = 0;
   const changes = new Map(
     snapshot.changes.map((change) => [change.newPath, change]),
   );

@@ -78,6 +78,7 @@ export const runAgent = async (options: RunAgentOptions) => {
   ];
   let transcript = [...history];
   const prior = options.offset ?? 0;
+  const started = Date.now();
   const controller = new AbortController();
   let saveError: unknown;
   const timer = setTimeout(
@@ -100,6 +101,15 @@ export const runAgent = async (options: RunAgentOptions) => {
       tools,
       toolChoice: options.requireStopTool ? 'required' : undefined,
       prepareStep: async ({ steps, messages }) => {
+        const remaining =
+          budget.maxTotalTokens - usage.inputTokens - usage.outputTokens;
+        const lastInput = steps.at(-1)?.usage.inputTokens ?? 0;
+        const needsReporting = () =>
+          !!options.prepareReviewStep &&
+          (stepNumber + 1 >= budget.maxSteps ||
+            budget.maxTotalTokens - usage.inputTokens - usage.outputTokens <=
+              Math.max(budget.maxTotalTokens * 0.1, lastInput * 2) ||
+            Date.now() - started >= budget.timeoutMs * 0.9);
         const force = !!options.snapshot?.forceCompact && stepNumber === 0;
         const compacted =
           force || budget.reviewCompactAtTokens
@@ -112,10 +122,8 @@ export const runAgent = async (options: RunAgentOptions) => {
                 model,
                 signal: controller.signal,
                 remainingTokens:
-                  stepNumber + 1 < budget.maxSteps
-                    ? budget.maxTotalTokens -
-                      usage.inputTokens -
-                      usage.outputTokens
+                  !needsReporting() && stepNumber + 1 < budget.maxSteps
+                    ? remaining
                     : 0,
               })
             : undefined;
@@ -143,12 +151,24 @@ export const runAgent = async (options: RunAgentOptions) => {
               'Token budget used up during compaction',
             );
         }
+        const baseSystem = options.snapshot?.system ?? system;
         return {
           messages: compacted?.messages,
           ...options.prepareReviewStep?.(
             compacted?.messages ?? messages,
-            options.snapshot?.system ?? system,
+            baseSystem,
           ),
+          ...(needsReporting() && {
+            system:
+              baseSystem +
+              '\n\nReporting budget reached. Submit verified findings and completed groups now. Call finish_review with a concise summary, including any unchecked work. Do not invent findings.',
+            activeTools: [
+              'add_finding',
+              'complete_review_task',
+              'finish_review',
+            ],
+            toolChoice: 'required' as const,
+          }),
           ...(options.requireStopTool &&
             stepNumber >= budget.maxSteps - 1 && {
               activeTools: stopTools,

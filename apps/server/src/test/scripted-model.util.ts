@@ -3,6 +3,21 @@ import { MockLanguageModelV4 } from 'ai/test';
 
 export type ScriptedCall = { tool: string; input: Record<string, unknown> };
 
+export const reviewCompletion: ScriptedCall[][] = [
+  [{ tool: 'get_file_diff', input: { path: 'src/a.ts' } }],
+  [
+    {
+      tool: 'complete_review_task',
+      input: {
+        files: ['src/a.ts'],
+        checks: ['correctness'],
+        summary: 'Checked changes.',
+      },
+    },
+    { tool: 'finish_review', input: { summary: 'ok' } },
+  ],
+];
+
 const USAGE: LanguageModelV4GenerateResult['usage'] = {
   inputTokens: {
     total: 100,
