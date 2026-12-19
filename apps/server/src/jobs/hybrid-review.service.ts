@@ -1,0 +1,222 @@
+import { wrapUntrusted } from '../agent/model-input.util.js';
+import { reviewContext } from '../agent/review-context.util.js';
+import type { createReviewCoverage } from '../agent/tools/review-coverage.tool.js';
+import type { ReviewReport } from '../agent/tools/review-report.tool.js';
+import { PartialReviewError, type startJobRun } from './job-run.util.js';
+import {
+  allocateBatches,
+  type Capacity,
+  investigationPool,
+  type ReviewBatch,
+  subtractCapacity,
+  verificationPool,
+} from './review-plan.util.js';
+
+type Runner = Awaited<ReturnType<typeof startJobRun>>;
+type Phase = {
+  kind: 'group' | 'retry' | 'verify' | 'report';
+  files: string[];
+  share?: Capacity;
+};
+type Schedule = {
+  budget: Capacity;
+  origin: Capacity;
+  phases: Phase[];
+  index: number;
+  start?: Capacity;
+  summaries: { files: string[]; summary: string }[];
+  compared: string[];
+  verified: boolean;
+};
+
+const usable = (capacity: Capacity) =>
+  capacity.steps > 0 && capacity.tokens >= 1024 && capacity.ms > 0;
+
+const groupPhases = (
+  kind: 'group' | 'retry',
+  pool: Capacity,
+  batches: ReviewBatch[],
+): Phase[] => {
+  const shares = allocateBatches(pool, batches);
+  return batches.map(({ files }, index) => ({
+    kind,
+    files,
+    share: shares[index],
+  }));
+};
+
+/** Runs independent conversations against one checkpoint and one cumulative project budget. */
+export const runHybridReview = async (
+  runner: Runner,
+  options: Parameters<Runner['agent']>[0],
+  state: Record<string, object> & { report: ReviewReport },
+  coverage: ReturnType<typeof createReviewCoverage>,
+  batches: ReviewBatch[],
+) => {
+  const { run, checkpoint } = runner;
+  const used = (): Capacity => ({
+    steps: run.progress?.steps ?? 0,
+    tokens: run.inputTokens + run.outputTokens,
+    ms: run.progress?.elapsed ?? 0,
+  });
+  const origin = used();
+  const budget = subtractCapacity(
+    {
+      steps: run.progress?.maxSteps ?? options.budget.maxSteps,
+      tokens: run.progress?.maxTotalTokens ?? options.budget.maxTotalTokens,
+      ms: run.progress
+        ? run.progress.timeoutMinutes * 60000
+        : options.budget.timeoutMs,
+    },
+    origin,
+  );
+  const schedule: Schedule = (checkpoint.state?.schedule as Schedule) ?? {
+    budget,
+    origin,
+    phases: groupPhases('group', investigationPool(budget), batches),
+    index: 0,
+    summaries: [],
+    compared: [],
+    verified: false,
+  };
+  if (checkpoint.state) {
+    for (const [key, value] of Object.entries(checkpoint.state))
+      if (state[key]) Object.assign(state[key], value);
+    checkpoint.state = state;
+  }
+  state.schedule = schedule;
+  const spent = () => subtractCapacity(used(), schedule.origin);
+  const unfinished = () =>
+    new Set(run.progress?.coverage?.uncheckedFiles ?? coverage.scope);
+  while (schedule.index < schedule.phases.length) {
+    const phase = schedule.phases[schedule.index];
+    const { kind } = phase;
+    const final = kind === 'report';
+    const unchecked = unfinished();
+    const files = phase.files.filter((file) => unchecked.has(file));
+    const pool = final
+      ? schedule.budget
+      : kind === 'verify'
+        ? verificationPool(schedule.budget)
+        : investigationPool(schedule.budget);
+    const available = subtractCapacity(pool, spent());
+    schedule.start ??= used();
+    const share = phase.share
+      ? subtractCapacity(phase.share, subtractCapacity(used(), schedule.start))
+      : available;
+    const allowance = {
+      steps: Math.min(share.steps, available.steps),
+      tokens: Math.min(share.tokens, available.tokens),
+      ms: Math.min(share.ms, available.ms),
+    };
+    if (final && !usable(allowance))
+      throw new PartialReviewError('Insufficient budget for the final report.');
+    if (usable(allowance) && (!phase.share || files.length)) {
+      const key = kind + '-' + schedule.index;
+      const resuming = checkpoint.phase === key;
+      if (!resuming) state.report.summary = null;
+      coverage.assign(files, !resuming);
+      const progress = coverage.record([]);
+      progress.crossGroupPending = !schedule.verified;
+      const instruction = final
+        ? 'Report the overall review from saved results. Call finish_review. Mention unfinished work.'
+        : kind === 'verify'
+          ? 'Compare interactions between groups. Read current diffs or files from each group. Check contracts and callers. Submit verified findings, then call finish_review with the result of the comparison.'
+          : 'Review only the assigned files. Complete validated work with complete_review_task. Use finish_review to summarize this group.';
+      const context = reviewContext(progress, coverage.notes, state.report);
+      await runner.agent(
+        {
+          ...options,
+          allowance,
+          protectAllowance: true,
+          reportingOnly: final,
+          system: options.system + '\n\n' + instruction,
+          prompt: [
+            options.prompt,
+            wrapUntrusted(
+              'review assignment',
+              JSON.stringify({
+                files,
+                groups:
+                  kind === 'verify' ? batches.map((b) => b.files) : undefined,
+                summaries: schedule.summaries,
+              }),
+            ),
+            context.context,
+          ].join('\n\n'),
+          recordCoverage: (records) => {
+            if (
+              kind === 'verify' &&
+              records.some(
+                (record) =>
+                  record.toolName === 'finish_review' && !record.isError,
+              )
+            ) {
+              schedule.verified = batches.every((batch) =>
+                batch.files.some((path) => schedule.compared.includes(path)),
+              );
+              progress.crossGroupPending = !schedule.verified;
+            } else if (kind === 'verify')
+              for (const record of records) {
+                if (
+                  record.isError ||
+                  !['read_file', 'get_file_diff'].includes(
+                    record.toolName ?? '',
+                  )
+                )
+                  continue;
+                const result = record.output as {
+                  path?: string;
+                  alreadyRead?: boolean;
+                };
+                if (
+                  result?.path &&
+                  !result.alreadyRead &&
+                  !schedule.compared.includes(result.path)
+                )
+                  schedule.compared.push(result.path);
+              }
+            return coverage.record(records);
+          },
+          prepareReviewStep: final
+            ? (_messages, system) => ({
+                system,
+                activeTools: ['finish_review'],
+                toolChoice: 'required',
+              })
+            : options.prepareReviewStep,
+        },
+        state,
+        key,
+        final,
+      );
+      if (!final) {
+        if (state.report.summary)
+          schedule.summaries.push({ files, summary: state.report.summary });
+        state.report.summary = null;
+      }
+    }
+    schedule.index++;
+    delete schedule.start;
+    if (schedule.index === schedule.phases.length && kind === 'group') {
+      const pending = unfinished();
+      const retry = batches
+        .map((batch) => ({
+          ...batch,
+          files: batch.files.filter((file) => pending.has(file)),
+        }))
+        .filter((batch) => batch.files.length);
+      schedule.phases.push(
+        ...groupPhases(
+          'retry',
+          subtractCapacity(investigationPool(schedule.budget), spent()),
+          retry,
+        ),
+        { kind: 'verify', files: [] },
+        { kind: 'report', files: [] },
+      );
+    }
+  }
+  if (!schedule.verified)
+    throw new PartialReviewError('Cross-group verification is incomplete.');
+};

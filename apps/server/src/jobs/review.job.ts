@@ -33,6 +33,7 @@ import {
 import type { Discussion } from '../scm/index.js';
 import { linkBotThreads } from '../threads/thread.service.js';
 import { openBotThreads } from '../threads/thread.util.js';
+import { runHybridReview } from './hybrid-review.service.js';
 import type { ReviewJob } from './job.type.js';
 import {
   describeError,
@@ -42,6 +43,7 @@ import {
   startJobRun,
 } from './job-run.util.js';
 import { carriedReviewGroups } from './review-continuation.util.js';
+import { planReview } from './review-plan.util.js';
 
 const STOP_TOOLS = ['finish_review'];
 
@@ -152,6 +154,12 @@ export const runReviewJob = async (deps: JobDeps, job: ReviewJob) => {
     previous.isDryRun === config.dryRun
       ? previous.headSha
       : null;
+  const runner = await startJobRun(dataSource, context, job, {
+    jobType: 'review',
+    mode: sinceSha ? 'incremental' : 'full',
+    sinceSha,
+  });
+
   const {
     run: review,
     deliver,
@@ -159,12 +167,7 @@ export const runReviewJob = async (deps: JobDeps, job: ReviewJob) => {
     isStopped,
     recordSteps,
     finish,
-  } = await startJobRun(dataSource, context, job, {
-    jobType: 'review',
-    mode: sinceSha ? 'incremental' : 'full',
-    sinceSha,
-  });
-
+  } = runner;
   if (!project.aiProvider) {
     await finish({
       status: 'failed',
@@ -262,95 +265,111 @@ export const runReviewJob = async (deps: JobDeps, job: ReviewJob) => {
     });
     const recorded = new Set(saved.map((f) => f.fingerprint));
     let reason: string | null = null;
-    await execute(
-      {
-        model: createLanguageModel(project.aiProvider),
-        system: fragments
-          ? `${system.prompt}\n\n## From plugins\n\n${fragments}${memorySystem}`
-          : system.prompt + memorySystem,
-        prompt: reviewPrompt(
-          job.mrIid,
-          review.sinceSha,
-          coverage.scope,
-          openThreads,
-          earlier,
-        ),
-        tools: {
-          ...createMrReadTools({
-            visible: coverage.visible,
-            scm,
-            mrRef,
-            mr,
-            snapshot,
-            commits,
-            changedSinceLastReview: comparison,
-            reviewScope,
-          }),
-          ...createReviewReportTools({
-            snapshot,
-            knownFingerprints: known,
-            scope: reviewScope,
-            report,
-          }),
-          ...createLoadSkillTool(system.skills),
-          ...(config.memoryEnabled
-            ? createMemoryTools({
-                ...(config.semanticEnabled && config.indexCode
-                  ? {
-                      headSha: context.mr.diffRefs.headSha,
-                      readHead: (path: string) =>
-                        scm.getFile(
-                          project.externalId,
-                          path,
-                          context.mr.diffRefs.headSha,
-                        ),
-                    }
-                  : {}),
-                dataSource,
-                projectId: project.id,
-                proposals,
-                onFailure: (error) => memoryFailures.push(error),
-              })
-            : {}),
-          ...(await plugins?.tools()),
-          complete_review_task: coverage.complete,
-          get_review_progress: coverage.progress,
-          ...(openThreads.length > 0 &&
-            createResolveFixedThreadTool({
-              openThreadIds: new Set(openThreads.map((thread) => thread.id)),
-              fixed,
-            })),
-        },
-        budget: {
-          maxSteps: config.maxSteps,
-          reviewCompactAtTokens: config.reviewCompactAtTokens,
-          maxTotalTokens: config.maxTotalTokens,
-          timeoutMs: config.timeoutMinutes * 60_000,
-        },
-        stopTools: STOP_TOOLS,
-        onStep: recordSteps,
-        recordCoverage: coverage.record,
-        saveFindings: async (manager) => {
-          const fresh = report.findings.filter(
-            (f) => !recorded.has(f.fingerprint),
-          );
-          if (!fresh.length) return;
-          const rows = await manager.save(
-            Finding,
-            fresh.map((f) =>
-              findingRepo.create({
-                ...f,
-                reviewId: review.id,
-                state: 'pending',
-              }),
-            ),
-          );
-          for (const row of rows) recorded.add(row.fingerprint);
-          saved.push(...rows);
-        },
-        prepareReviewStep: coverage.prepare,
+    const options: Parameters<typeof execute>[0] = {
+      model: createLanguageModel(project.aiProvider),
+      system: fragments
+        ? `${system.prompt}\n\n## From plugins\n\n${fragments}${memorySystem}`
+        : system.prompt + memorySystem,
+      prompt: reviewPrompt(
+        job.mrIid,
+        review.sinceSha,
+        coverage.scope,
+        openThreads,
+        earlier,
+      ),
+      tools: {
+        ...createMrReadTools({
+          visible: coverage.visible,
+          scm,
+          mrRef,
+          mr,
+          snapshot,
+          commits,
+          changedSinceLastReview: comparison,
+          reviewScope,
+        }),
+        ...createReviewReportTools({
+          snapshot,
+          knownFingerprints: known,
+          scope: reviewScope,
+          report,
+        }),
+        ...createLoadSkillTool(system.skills),
+        ...(config.memoryEnabled
+          ? createMemoryTools({
+              ...(config.semanticEnabled && config.indexCode
+                ? {
+                    headSha: context.mr.diffRefs.headSha,
+                    readHead: (path: string) =>
+                      scm.getFile(
+                        project.externalId,
+                        path,
+                        context.mr.diffRefs.headSha,
+                      ),
+                  }
+                : {}),
+              dataSource,
+              projectId: project.id,
+              proposals,
+              onFailure: (error) => memoryFailures.push(error),
+            })
+          : {}),
+        ...(await plugins?.tools()),
+        complete_review_task: coverage.complete,
+        get_review_progress: coverage.progress,
+        ...(openThreads.length > 0 &&
+          createResolveFixedThreadTool({
+            openThreadIds: new Set(openThreads.map((thread) => thread.id)),
+            fixed,
+          })),
       },
-      { report, fixed, proposals, notes: coverage.notes },
+      budget: {
+        maxSteps: config.maxSteps,
+        reviewCompactAtTokens: config.reviewCompactAtTokens,
+        maxTotalTokens: config.maxTotalTokens,
+        timeoutMs: config.timeoutMinutes * 60_000,
+      },
+      stopTools: STOP_TOOLS,
+      onStep: recordSteps,
+      recordCoverage: coverage.record,
+      saveFindings: async (manager) => {
+        const fresh = report.findings.filter(
+          (f) => !recorded.has(f.fingerprint),
+        );
+        if (!fresh.length) return;
+        const rows = await manager.save(
+          Finding,
+          fresh.map((f) =>
+            findingRepo.create({
+              ...f,
+              reviewId: review.id,
+              state: 'pending',
+            }),
+          ),
+        );
+        for (const row of rows) recorded.add(row.fingerprint);
+        saved.push(...rows);
+      },
+      prepareReviewStep: coverage.prepare,
+    };
+    const state = { report, fixed, proposals, notes: coverage.notes };
+    const planningStart = Date.now();
+    const batches = planReview(changes, coverage.scope);
+    const hybrid = batches.length > 0 && runner.checkpoint.phase !== 'main';
+    if (hybrid) {
+      review.progress ??= {
+        steps: 0,
+        elapsed: 0,
+        maxSteps: config.maxSteps,
+        maxTotalTokens: config.maxTotalTokens,
+        timeoutMinutes: config.timeoutMinutes,
+      };
+      review.progress.elapsed += Date.now() - planningStart;
+    }
+    await (
+      hybrid
+        ? runHybridReview(runner, options, state, coverage, batches)
+        : execute(options, state)
     ).catch((error) => {
       if (!(error instanceof PartialReviewError)) throw error;
       reason = error.message;
@@ -368,7 +387,9 @@ export const runReviewJob = async (deps: JobDeps, job: ReviewJob) => {
     review.summary = partial
       ? unchecked.length
         ? `Partial review. ${unchecked.length} ${unchecked.length === 1 ? 'file remains' : 'files remain'} unchecked.`
-        : 'Partial review. All file groups were checked, but final reporting is incomplete.'
+        : review.progress?.coverage?.crossGroupPending
+          ? 'Partial review. Cross-group verification is incomplete.'
+          : 'Partial review. All file groups were checked, but final reporting is incomplete.'
       : report.summary;
     if (partial) report.summary = null;
 

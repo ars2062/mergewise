@@ -81,6 +81,7 @@ pnpm dev                     # tsx watch, loads ../../.env
 ## Agent and reviews
 
 - Review coverage lives in `RunProgress.coverage` for the current base and head. Record successful reads only after each model step. Only `complete_review_task` can mark a group reviewed, after checking every changed path against earlier evidence. Keep findings separate from coverage. A file read cannot prove removed lines were reviewed.
+- Route large, multi-file scopes through sequential conversations. Group adjacent paths by estimated diff cost. Deterministic planning uses no model calls. Allow groups 75% of each run limit, reserve 15% for cross-group checks and 10% for reporting. Retry unfinished groups once from released capacity. Keep one cumulative trace and checkpoint. Require evidence from every batch in earlier comparison steps before accepting verification. Reopen groups with unfinished verification on a new revision.
 - Review loop prevention uses intact results in the current conversation to suppress duplicate ranges, diffs and searches. Permit rereads after compaction. Count stalls once per model step, excluding compaction. After three stalled steps redirect the reviewer, after five allow only reporting and group completion, and after six finalize a resumable partial review. New evidence and accepted findings or groups restore exploration.
 
 - `runAgent` (`src/agent/agent.service.ts`) is the only tool loop. It enforces the step, token and time budgets from the project config and reports every tool call, which jobs store as `ReviewStep` rows (the trace).

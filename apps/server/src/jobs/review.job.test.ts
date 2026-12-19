@@ -1266,6 +1266,209 @@ describe('review job', () => {
     }
   });
 
+  it.each([true, false])(
+    'isolates large groups and requires cross-group verification (verified=%s)',
+    async (verified) => {
+      await useMode('approval');
+      const a = 'src/a.ts',
+        b = 'src/b.ts';
+      const contractDiff = (source: string) =>
+        '@@ -0,0 +1,2 @@\n+' + source + '\n+//' + 'x'.repeat(48000);
+      stubFakeGitlab({
+        diff: contractDiff("charge('10');"),
+        extraDiffs: [
+          {
+            path: b,
+            diff: contractDiff(
+              'export function charge(amount: number) { return amount.toFixed(2); }',
+            ),
+          },
+        ],
+      });
+      const read = (path: string) => ({
+        tool: 'get_file_diff',
+        input: { path },
+      });
+      const finish = (summary: string) => ({
+        tool: 'finish_review',
+        input: { summary },
+      });
+      const script = scriptedModel([
+        [read(a)],
+        [completeGroup(a), finish('Caller')],
+        [read(b)],
+        [completeGroup(b), finish('Callee')],
+        [read(a), ...(verified ? [read(b)] : [])],
+        [
+          ...(verified
+            ? [
+                {
+                  tool: 'add_finding',
+                  input: {
+                    category: 'correctness',
+                    comment:
+                      'bug: caller sends a string where the callee expects a number.',
+                    path: a,
+                    line: 1,
+                  },
+                },
+              ]
+            : []),
+          finish('Compared contracts'),
+        ],
+        [finish('Final report')],
+      ]);
+      model.current = script;
+      await run();
+      const review = (await latestReview())!;
+      expect(review).toMatchObject({
+        status: verified ? 'completed' : 'partial',
+        progress: { steps: 7, coverage: { uncheckedFiles: [] } },
+      });
+      expect(review.summary).toContain(
+        verified ? 'Final report' : 'Cross-group verification',
+      );
+      expect(
+        await dataSource
+          .getRepository(Finding)
+          .countBy({ reviewId: review.id }),
+      ).toBe(verified ? 1 : 0);
+      expect(JSON.stringify(script.doGenerateCalls[2].prompt)).not.toContain(
+        'x'.repeat(1000),
+      );
+      expect(JSON.stringify(script.doGenerateCalls[4].prompt)).toContain(
+        'Caller',
+      );
+      expect(review.progress?.coverage?.crossGroupPending).toBe(!verified);
+      if (!verified) {
+        await dataSource
+          .getRepository(Review)
+          .update(review.id, { status: 'running' });
+        model.current = scriptedModel([
+          [read(a), read(b)],
+          [finish('Compared')],
+          [finish('Completed comparison')],
+        ]);
+        await run({ runId: review.id });
+        expect(await latestReview()).toMatchObject({
+          status: 'completed',
+          progress: { steps: 10 },
+          summary: 'Completed comparison',
+        });
+      }
+    },
+  );
+
+  it('moves past a stalled batch and spends released capacity on unfinished work', async () => {
+    await useMode('approval', { maxSteps: 16 });
+    const a = 'src/a.ts',
+      b = 'src/b.ts';
+    const diff = '@@ -0,0 +1 @@\n+' + 'x'.repeat(48000);
+    stubFakeGitlab({ diff, extraDiffs: [{ path: b, diff }] });
+    const read = (path: string) => ({ tool: 'get_file_diff', input: { path } });
+    const finish = { tool: 'finish_review', input: { summary: 'Done' } };
+    model.current = scriptedModel([
+      ...Array.from({ length: 6 }, () => [read(a)]),
+      [read(b)],
+      [completeGroup(b), finish],
+      [read(a)],
+      [completeGroup(a), finish],
+      [read(a), read(b)],
+      [finish],
+      [finish],
+    ]);
+    await run();
+    expect(await latestReview()).toMatchObject({
+      status: 'completed',
+      progress: {
+        steps: 13,
+        coverage: { groups: [{ files: [b] }, { files: [a] }] },
+      },
+    });
+  });
+
+  it('preserves verification and reporting turns after both groups spend their shares', async () => {
+    await useMode('approval', { maxSteps: 8 });
+    const a = 'src/a.ts',
+      b = 'src/b.ts';
+    const diff = '@@ -0,0 +1 @@\n+' + 'x'.repeat(48000);
+    stubFakeGitlab({ diff, extraDiffs: [{ path: b, diff }] });
+    const read = (path: string) => ({ tool: 'get_file_diff', input: { path } });
+    const finish = { tool: 'finish_review', input: { summary: 'Done' } };
+    const script = scriptedModel([
+      [read(a)],
+      [completeGroup(a)],
+      [finish],
+      [read(b)],
+      [completeGroup(b)],
+      [finish],
+      [finish],
+      [finish],
+    ]);
+    model.current = script;
+    await run();
+    expect(await latestReview()).toMatchObject({
+      status: 'partial',
+      progress: { steps: 8, coverage: { uncheckedFiles: [] } },
+    });
+    expect(JSON.stringify(script.doGenerateCalls[6].prompt)).toContain(
+      'Compare interactions',
+    );
+    expect(JSON.stringify(script.doGenerateCalls[7].prompt)).toContain(
+      'Report the overall review',
+    );
+
+    vi.unstubAllGlobals();
+    stubFakeGitlab({
+      heads: ['next'],
+      diff,
+      extraDiffs: [{ path: b, diff }],
+      comparison: ['unrelated.ts'],
+    });
+    model.current = scriptedModel([
+      [read(a)],
+      [completeGroup(a), finish],
+      [read(b)],
+      [completeGroup(b), finish],
+      [read(a), read(b)],
+      [finish],
+      [finish],
+    ]);
+    await run({ mode: 'incremental' });
+    expect(await latestReview()).toMatchObject({
+      status: 'completed',
+      mode: 'incremental',
+      progress: {
+        coverage: {
+          crossGroupPending: false,
+          carriedGroups: [],
+          groups: [{ files: [a] }, { files: [b] }],
+        },
+      },
+    });
+  });
+
+  it('saves unfinished work without calling the provider when the prompt exceeds every allowance', async () => {
+    await useMode('approval', { maxTotalTokens: 10000 });
+    const diff = '@@ -0,0 +1 @@\n+' + 'x'.repeat(48000);
+    stubFakeGitlab({
+      title: 'T'.repeat(36000),
+      diff,
+      extraDiffs: [{ path: 'src/b.ts', diff }],
+    });
+    const script = scriptedModel([]);
+    model.current = script;
+    await run();
+    expect(await latestReview()).toMatchObject({
+      status: 'partial',
+      progress: {
+        steps: 0,
+        coverage: { uncheckedFiles: ['src/a.ts', 'src/b.ts'] },
+      },
+    });
+    expect(script.doGenerateCalls).toHaveLength(0);
+  });
+
   it('reviews only new files in incremental mode', async () => {
     await useMode('draft');
     stubFakeGitlab({ heads: ['head1'] });

@@ -218,6 +218,7 @@ export const limitsSchema = z.object({
 export type RunLimits = z.infer<typeof limitsSchema>;
 export type ReviewGroup = { files: string[]; dependencies?: string[] };
 export type ReviewCoverage = {
+  crossGroupPending?: boolean;
   carriedGroups?: ReviewGroup[];
   uncheckedFiles?: string[];
   stalledSteps?: number;

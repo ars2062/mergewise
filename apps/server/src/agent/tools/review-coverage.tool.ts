@@ -192,6 +192,7 @@ export const createReviewCoverage = (
     return coverage;
   };
 
+  let assigned: ReadonlySet<string> | undefined;
   const complete = tool({
     description:
       'Mark related changed files reviewed after inspecting their changes in earlier steps. Use current paths. Report findings separately.',
@@ -211,6 +212,10 @@ export const createReviewCoverage = (
         .default([]),
     }),
     execute: async ({ files, remainingQuestions }) => {
+      if (assigned && files.some((file) => !assigned?.has(file)))
+        return {
+          error: 'Complete only the files assigned to this conversation.',
+        };
       if (
         new Set(files).size !== files.length ||
         files.some((path) => completed.has(path))
@@ -268,6 +273,11 @@ export const createReviewCoverage = (
   });
   return {
     scope,
+    assign: (files: string[], reset: boolean) => {
+      assigned = new Set(files);
+      if (reset) coverage.stalledSteps = 0;
+      supportCalls.clear();
+    },
     record,
     complete,
     prepare,

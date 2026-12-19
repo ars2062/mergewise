@@ -12,6 +12,9 @@ export const carriedReviewGroups = (
   const affected = new Set([
     ...changedPaths,
     ...(previous.uncheckedFiles ?? []),
+    ...(previous.crossGroupPending
+      ? previous.groups.flatMap((group) => group.files)
+      : []),
   ]);
   const groups = [...(previous.carriedGroups ?? []), ...previous.groups];
   const dependents = new Map<string, ReviewGroup[]>();

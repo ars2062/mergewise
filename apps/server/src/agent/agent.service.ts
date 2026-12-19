@@ -3,6 +3,7 @@ import {
   hasToolCall,
   type LanguageModel,
   type ToolSet,
+  wrapLanguageModel,
 } from 'ai';
 
 import { compactReview } from './compact-review.util.js';
@@ -40,6 +41,8 @@ export type RunAgentOptions = {
   ) =>
     | { system: string; activeTools?: string[]; toolChoice?: 'required' }
     | undefined;
+  protectAllowance?: boolean;
+  reportingOnly?: boolean;
   snapshot?: Snapshot;
   offset?: number;
   save?: (
@@ -97,7 +100,39 @@ export const runAgent = async (options: RunAgentOptions) => {
 
   try {
     const result = await generateText({
-      model,
+      model:
+        options.protectAllowance &&
+        typeof model !== 'string' &&
+        model.specificationVersion === 'v4'
+          ? wrapLanguageModel({
+              model,
+              middleware: {
+                transformParams: async ({ params }) => {
+                  const input = Math.ceil(
+                    Buffer.byteLength(
+                      JSON.stringify([params.prompt, params.tools]),
+                    ) / 3,
+                  );
+                  const remaining =
+                    budget.maxTotalTokens -
+                    usage.inputTokens -
+                    usage.outputTokens -
+                    input;
+                  if (remaining < 128)
+                    throw new AgentBudgetError(
+                      'Insufficient phase budget for the next request.',
+                    );
+                  return {
+                    ...params,
+                    maxOutputTokens: Math.min(
+                      remaining,
+                      params.maxOutputTokens ?? 4096,
+                    ),
+                  };
+                },
+              },
+            })
+          : model,
       system: options.snapshot?.system ?? system,
       messages: history,
       tools,
@@ -164,17 +199,18 @@ export const runAgent = async (options: RunAgentOptions) => {
         return {
           messages: compacted?.messages,
           ...prepared,
-          ...(needsReporting() && {
-            system:
-              (prepared?.system ?? baseSystem) +
-              '\n\nReporting budget reached. Submit verified findings and completed groups now. Call finish_review with a concise summary, including any unchecked work. Do not invent findings.',
-            activeTools: [
-              'add_finding',
-              'complete_review_task',
-              'finish_review',
-            ],
-            toolChoice: 'required' as const,
-          }),
+          ...(needsReporting() &&
+            !options.reportingOnly && {
+              system:
+                (prepared?.system ?? baseSystem) +
+                '\n\nReporting budget reached. Submit verified findings and completed groups now. Call finish_review with a concise summary, including any unchecked work. Do not invent findings.',
+              activeTools: [
+                'add_finding',
+                'complete_review_task',
+                'finish_review',
+              ],
+              toolChoice: 'required' as const,
+            }),
           ...(options.requireStopTool &&
             stepNumber >= budget.maxSteps - 1 && {
               activeTools: stopTools,
