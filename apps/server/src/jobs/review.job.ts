@@ -216,6 +216,7 @@ export const runReviewJob = async (deps: JobDeps, job: ReviewJob) => {
             : `Review merge request !${job.mrIid}.`,
         tools: {
           ...createMrReadTools({
+            visible: coverage.visible,
             scm,
             mrRef,
             mr,
@@ -265,6 +266,7 @@ export const runReviewJob = async (deps: JobDeps, job: ReviewJob) => {
         stopTools: STOP_TOOLS,
         onStep: recordSteps,
         recordCoverage: coverage.record,
+        prepareReviewStep: coverage.prepare,
       },
       { report, fixed, proposals },
     );

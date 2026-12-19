@@ -8,11 +8,20 @@ import {
   parseUnifiedDiff,
 } from '../../scm/index.js';
 import type { AgentStepRecord } from '../agent.service.js';
+import {
+  PAUSE_AFTER,
+  reviewGuidance,
+  visibleReads,
+} from '../review-loop.util.js';
 
 type Inspection = ReviewCoverage['inspections'][number];
 
 const mergeRange = (inspection: Inspection, start: number, end: number) => {
-  if (start > end) return;
+  if (
+    start > end ||
+    inspection.ranges.some((range) => range.start <= start && range.end >= end)
+  )
+    return false;
   const ranges = [...inspection.ranges, { start, end }].sort(
     (a, b) => a.start - b.start,
   );
@@ -23,6 +32,7 @@ const mergeRange = (inspection: Inspection, start: number, end: number) => {
       last.end = Math.max(last.end, range.end);
     else inspection.ranges.push(range);
   }
+  return true;
 };
 
 const inspected = (change: FileChange, evidence?: Inspection) => {
@@ -61,6 +71,7 @@ export const createReviewCoverage = (
     inspections: [],
     groups: [],
   };
+  if ((coverage.stalledSteps ?? 0) >= PAUSE_AFTER) coverage.stalledSteps = 0;
   const changes = new Map(
     snapshot.changes.map((change) => [change.newPath, change]),
   );
@@ -69,16 +80,41 @@ export const createReviewCoverage = (
     coverage.inspections.map((item) => [item.path, item]),
   );
 
+  let visible = visibleReads([]);
+  const supportCalls = new Set<string>();
+  const prepare = (messages: import('ai').ModelMessage[], system: string) => {
+    visible = visibleReads(messages);
+    return reviewGuidance(coverage.stalledSteps ?? 0, system);
+  };
   const record = (records: AgentStepRecord[]) => {
+    let progressed = false;
     for (const step of records) {
-      if (step.isError) continue;
+      if (
+        step.isError ||
+        !step.toolName ||
+        (step.output &&
+          typeof step.output === 'object' &&
+          'alreadyRead' in step.output)
+      )
+        continue;
       if (step.toolName === 'complete_review_task') {
         const { files } = step.input as { files: string[] };
         coverage.groups.push({ files, stepNumber: step.stepNumber });
+        progressed = true;
         continue;
       }
-      if (step.toolName !== 'read_file' && step.toolName !== 'get_file_diff')
+      if (step.toolName !== 'read_file' && step.toolName !== 'get_file_diff') {
+        const results =
+          step.toolName === 'search_code' && Array.isArray(step.output)
+            ? step.output
+            : [step.input];
+        for (const result of results) {
+          const key = JSON.stringify([step.toolName, result]);
+          if (!supportCalls.has(key)) progressed = true;
+          supportCalls.add(key);
+        }
         continue;
+      }
       const { path, shownLines, totalLines } = step.output as {
         path: string;
         shownLines: string;
@@ -99,17 +135,22 @@ export const createReviewCoverage = (
       }
       if (step.toolName === 'get_file_diff') {
         if (
+          !item.diffRead &&
           change &&
           !change.isTooLarge &&
           parseUnifiedDiff(change.diff).some((line) => line.kind !== 'context')
-        )
+        ) {
           item.diffRead = true;
+          progressed = true;
+        }
       } else {
         const [start, end] = shownLines.split('-').map(Number);
         item.totalLines = totalLines;
-        mergeRange(item, start, end);
+        if (mergeRange(item, start, end)) progressed = true;
       }
     }
+    if (records.length)
+      coverage.stalledSteps = progressed ? 0 : (coverage.stalledSteps ?? 0) + 1;
     return coverage;
   };
 
@@ -148,5 +189,5 @@ export const createReviewCoverage = (
       return { completed: files.length };
     },
   });
-  return { record, complete };
+  return { record, complete, prepare, visible: () => visible };
 };

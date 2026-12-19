@@ -214,6 +214,7 @@ export const limitsSchema = z.object({
 });
 export type RunLimits = z.infer<typeof limitsSchema>;
 export type ReviewCoverage = {
+  stalledSteps?: number;
   headSha: string;
   baseSha: string;
   inspections: {

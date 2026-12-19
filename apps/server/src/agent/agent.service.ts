@@ -33,6 +33,12 @@ export type Snapshot = {
   text: string;
 };
 export type RunAgentOptions = {
+  prepareReviewStep?: (
+    messages: import('ai').ModelMessage[],
+    system: string,
+  ) =>
+    | { system: string; activeTools?: string[]; toolChoice?: 'required' }
+    | undefined;
   snapshot?: Snapshot;
   offset?: number;
   save?: (
@@ -139,6 +145,10 @@ export const runAgent = async (options: RunAgentOptions) => {
         }
         return {
           messages: compacted?.messages,
+          ...options.prepareReviewStep?.(
+            compacted?.messages ?? messages,
+            options.snapshot?.system ?? system,
+          ),
           ...(options.requireStopTool &&
             stepNumber >= budget.maxSteps - 1 && {
               activeTools: stopTools,

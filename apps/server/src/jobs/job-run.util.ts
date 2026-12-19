@@ -16,6 +16,7 @@ import {
 } from '../agent/agent.service.js';
 import { canCompact } from '../agent/compact-review.util.js';
 import { redactMemoryTrace } from '../agent/model-input.util.js';
+import { PAUSE_AFTER } from '../agent/review-loop.util.js';
 import type { AiProvider } from '../db/entities/ai-provider.entity.js';
 import { Project } from '../db/entities/project.entity.js';
 import { Review } from '../db/entities/review.entity.js';
@@ -162,6 +163,10 @@ export const startJobRun = async (
       if (snap) cp.snap = snap;
       if (options.recordCoverage)
         progress.coverage = options.recordCoverage(records);
+      const stalled =
+        records.length > 0 &&
+        (progress.coverage?.stalledSteps ?? 0) >= PAUSE_AFTER;
+      if (stalled && snap) snap.done = false;
       if (snap?.compaction) progress.lastCompaction = snap.compaction;
       run.checkpoint = JSON.stringify(cp);
       run.inputTokens = input + usage.inputTokens;
@@ -192,6 +197,11 @@ export const startJobRun = async (
         await stop('exhausted', 'Step budget used up');
       if (await reviews.existsBy({ id: run.id, status: 'pausing' }))
         await stop('paused', 'Paused by request');
+      if (stalled)
+        await stop(
+          'paused',
+          'Review stalled after repeated steps without new evidence. Resume to evaluate saved work.',
+        );
     };
     await save();
     let text = cp.snap?.text ?? '';

@@ -253,7 +253,7 @@ describe('review job', () => {
     expect(gitlab.writes()).toHaveLength(0);
   });
 
-  it('exhausts the token budget on overlapping reads before reporting', async () => {
+  it('pauses the 34-read loop after redirecting and restricting investigation', async () => {
     await useMode('publish', {
       maxTotalTokens: 60000,
       maxSteps: 40,
@@ -296,54 +296,166 @@ describe('review job', () => {
 
     const review = (await latestReview())!;
     expect(review).toMatchObject({
-      status: 'exhausted',
-      error: 'Token budget used up',
-      inputTokens: 59500,
-      outputTokens: 680,
-      progress: { steps: 34 },
+      status: 'paused',
+      error: expect.stringContaining('Review stalled'),
+      inputTokens: 2800,
+      outputTokens: 140,
+      progress: {
+        steps: 7,
+        coverage: {
+          inspections: [{ path, ranges: [{ start: 1, end: 93 }] }],
+          groups: [],
+          stalledSteps: 6,
+        },
+      },
     });
+    expect(review.checkpoint).toBeTruthy();
     const steps = await dataSource.getRepository(ReviewStep).find({
       where: { reviewId: review.id },
       order: { position: 'ASC' },
     });
-    expect(steps).toHaveLength(34);
-    const seen = new Set<number>();
-    let repeated = 0;
-    for (const [i, step] of steps.entries()) {
-      expect(step).toMatchObject({
-        stepNumber: i + 1,
-        toolName: reads[i].tool,
-        input: reads[i].input,
-        isError: false,
-        output: { path, shownLines: ranges[i], totalLines: 93 },
-      });
-      const { shownLines } = step.output as { shownLines: string };
-      const [start, end] = shownLines.split('-').map(Number);
-      for (let line = start; line <= end; line++) {
-        if (seen.has(line)) repeated++;
-        seen.add(line);
-      }
-    }
-    expect(seen.size).toBe(93);
-    expect(repeated).toBe(1368);
-    expect(review.progress?.coverage).toMatchObject({
-      inspections: [{ path, ranges: [{ start: 1, end: 93 }] }],
-      groups: [],
-    });
-    expect(usage).toHaveLength(34);
-    expect(usage.slice(0, -1).reduce((sum, tokens) => sum + tokens, 0)).toBe(
-      56760,
-    );
-    const promptSizes = script.doGenerateCalls.map(
-      ({ prompt }) => JSON.stringify(prompt).length,
-    );
+    expect(steps).toHaveLength(7);
+    expect(steps[0].output).toMatchObject({ path, shownLines: '1-93' });
+    for (const step of steps.slice(1, 6))
+      expect(step.output).toMatchObject({ alreadyRead: true });
+    expect(steps[6].isError).toBe(true);
     expect(
-      promptSizes.every((size, i) => i === 0 || size > promptSizes[i - 1]),
-    ).toBe(true);
+      gitlab.calls.filter((call) => call.path.endsWith('/src/a.ts/raw')),
+    ).toHaveLength(1);
+    expect(usage.reduce((sum, tokens) => sum + tokens, 0)).toBe(2940);
+    const calls = script.doGenerateCalls;
+    expect(JSON.stringify(calls[3].prompt)).not.toContain(
+      'Investigation has stalled',
+    );
+    expect(JSON.stringify(calls[4].prompt)).toContain(
+      'Investigation has stalled',
+    );
+    expect(calls[6].tools?.map((tool) => tool.name).sort()).toEqual([
+      'add_finding',
+      'complete_review_task',
+      'finish_review',
+    ]);
     expect(
       await dataSource.getRepository(Finding).countBy({ reviewId: review.id }),
     ).toBe(0);
     expect(gitlab.writes()).toHaveLength(0);
+    const resumed = scriptedModel([
+      [{ tool: 'get_file_diff', input: { path } }],
+      [completeGroup(path)],
+      [{ tool: 'finish_review', input: { summary: 'Done' } }],
+    ]);
+    model.current = resumed;
+    await dataSource
+      .getRepository(Review)
+      .update(review.id, { status: 'running' });
+    await run({ runId: review.id });
+    expect(await latestReview()).toMatchObject({
+      status: 'completed',
+      progress: { coverage: { stalledSteps: 0, groups: [{ files: [path] }] } },
+    });
+  });
+
+  it('restores exploration after validated progress and suppresses only fully covered reads', async () => {
+    await useMode('approval');
+    const path = 'src/a.ts';
+    const gitlab = stubFakeGitlab({
+      files: { [path]: 'one\ntwo\nthree\nfour' },
+    });
+    const diff = { tool: 'get_file_diff', input: { path } };
+    const read = (startLine: number, endLine: number) => ({
+      tool: 'read_file',
+      input: { path, startLine, endLine },
+    });
+    const script = scriptedModel([
+      [diff],
+      ...Array.from({ length: 5 }, () => [diff]),
+      [completeGroup(path)],
+      [read(1, 2)],
+      [read(2, 3)],
+      [read(1, 3)],
+      [read(3, 4)],
+      [{ tool: 'finish_review', input: { summary: 'Done' } }],
+    ]);
+    model.current = script;
+    await run();
+    const review = (await latestReview())!;
+    expect(review.status).toBe('completed');
+    expect(script.doGenerateCalls[7].tools?.map((tool) => tool.name)).toContain(
+      'read_file',
+    );
+    expect(review.progress?.coverage?.inspections).toMatchObject([
+      { path, diffRead: true, ranges: [{ start: 1, end: 4 }] },
+    ]);
+    expect(
+      gitlab.calls.filter((call) => call.path.endsWith('/src/a.ts/raw')),
+    ).toHaveLength(3);
+    const trace = await dataSource
+      .getRepository(ReviewStep)
+      .findBy({ reviewId: review.id });
+    expect(trace.find((step) => step.stepNumber === 10)?.output).toMatchObject({
+      alreadyRead: true,
+    });
+    expect(trace.find((step) => step.stepNumber === 11)?.output).toMatchObject({
+      shownLines: '3-4',
+    });
+  });
+
+  it('allows a targeted reread once compaction removes the original evidence', async () => {
+    await useMode('approval', { reviewCompactAtTokens: 1 });
+    const path = 'src/a.ts';
+    const gitlab = stubFakeGitlab({
+      files: { [path]: 'one\ntwo\nthree\nfour' },
+    });
+    model.current = scriptedModel([
+      [{ tool: 'read_file', input: { path } }],
+      [{ tool: 'get_mr_overview', input: {} }],
+      [{ tool: 'read_file', input: { path, startLine: 2, endLine: 3 } }],
+      [{ tool: 'finish_review', input: { summary: 'Done' } }],
+    ]);
+    await run();
+    const review = (await latestReview())!;
+    expect(review.status).toBe('completed');
+    expect(review.progress?.lastCompaction).toBeDefined();
+    expect(
+      gitlab.calls.filter((call) => call.path.endsWith('/src/a.ts/raw')),
+    ).toHaveLength(2);
+    const reread = await dataSource
+      .getRepository(ReviewStep)
+      .findOneBy({ reviewId: review.id, stepNumber: 3 });
+    expect(reread?.output).toMatchObject({
+      shownLines: '2-3',
+      content: expect.stringContaining('two'),
+    });
+  });
+
+  it('counts stalled batches once and redirects after empty searches and failed reads', async () => {
+    await useMode('approval');
+    const gitlab = stubFakeGitlab();
+    const search = { tool: 'search_code', input: { query: 'missing' } };
+    const missing = { tool: 'read_file', input: { path: 'missing.ts' } };
+    const script = scriptedModel([
+      [search, missing],
+      [search, missing],
+      [search],
+      [{ tool: 'get_file_diff', input: { path: 'src/a.ts' } }],
+      [completeGroup('src/a.ts')],
+      [{ tool: 'finish_review', input: { summary: 'Done' } }],
+    ]);
+    model.current = script;
+    await run();
+    const prompts = script.doGenerateCalls.map((call) =>
+      JSON.stringify(call.prompt),
+    );
+    expect(prompts[2]).not.toContain('Investigation has stalled');
+    expect(prompts[3]).toContain('Investigation has stalled');
+    expect(prompts[4]).not.toContain('Investigation has stalled');
+    expect(
+      gitlab.calls.filter((call) => call.path.endsWith('/search')),
+    ).toHaveLength(1);
+    expect(
+      gitlab.calls.filter((call) => call.path.endsWith('/missing.ts/raw')),
+    ).toHaveLength(2);
+    expect((await latestReview())?.status).toBe('completed');
   });
 
   it('requires an admin to continue after token exhaustion and keeps project defaults', async () => {

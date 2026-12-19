@@ -141,6 +141,7 @@ export const stubFakeGitlab = (options: FakeGitlabOptions = {}) => {
     if (route === 'GET /api/v4/projects/3/repository/compare') {
       return Response.json({ diffs: [{ new_path: 'src/a.ts' }] });
     }
+    if (route === 'GET /api/v4/projects/3/search') return Response.json([]);
     return new Response('{"message":"404 Not found"}', { status: 404 });
   });
 
