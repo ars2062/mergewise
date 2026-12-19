@@ -19,20 +19,56 @@ test('AI providers validate, save, retain their secret on edit, and delete', asy
     /error/,
   );
   await dialog.getByLabel('Name', { exact: true }).fill('Browser model');
-  await dialog.getByLabel('Model', { exact: true }).fill('browser-model');
+  const endpoint = '**/api/ai-providers/models';
+  let release!: () => void;
+  const stale = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(endpoint, async (route) => {
+    if (
+      !route.request().postDataJSON().apiKey &&
+      !route.request().postDataJSON().providerId
+    ) {
+      await stale;
+      await route.fulfill({ json: { models: ['browser-stale'] } });
+    } else {
+      await route.fulfill({
+        json: { models: ['browser-model', 'other-model'] },
+      });
+    }
+  });
+  const first = page.waitForRequest(endpoint);
   await dialog
     .getByLabel('Base URL', { exact: true })
     .fill('http://127.0.0.1:3101/v1');
+  await first;
   await dialog
     .getByLabel('API key', { exact: true })
     .fill('browser-secret-key');
+  const model = dialog.getByLabel('Model', { exact: true });
+  await model.fill('browser');
+  const choice = page.getByRole('option', { name: 'browser-model' });
+  await expect(choice).toBeVisible();
+  release();
+  await choice.click();
+  await expect(model).toHaveValue('browser-model');
+  await dialog.getByRole('button', { name: 'Refresh models' }).click();
+  await expect(
+    dialog.getByRole('button', { name: 'Refresh models' }),
+  ).toBeVisible();
+  await expect(model).toHaveValue('browser-model');
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(dialog).toBeHidden();
   await expect(
     page.getByRole('row').filter({ hasText: 'Browser model' }),
   ).toContainText('Stored');
   await page.getByRole('button', { name: 'Actions for Browser model' }).click();
+  const editing = page.waitForRequest(endpoint);
   await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
+  expect((await editing).postDataJSON()).toMatchObject({
+    providerId: expect.any(String),
+    apiKey: null,
+  });
   await expect(dialog.getByLabel('API key', { exact: true })).toHaveValue('');
   await dialog.getByLabel('Model', { exact: true }).fill('updated-model');
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();

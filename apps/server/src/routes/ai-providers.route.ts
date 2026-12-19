@@ -1,6 +1,7 @@
 import {
   aiProviderFamily,
   createAiProviderBodySchema,
+  discoverModelsBodySchema,
   isSubscriptionProvider,
   updateAiProviderBodySchema,
 } from '@mergewise/shared';
@@ -11,6 +12,7 @@ import { z } from 'zod';
 import {
   consumeSubscriptionDraft,
   createLanguageModel,
+  discoverModels,
   SubscriptionAuthError,
   testLanguageModel,
   toAiProviderDto,
@@ -39,6 +41,28 @@ export const aiProvidersRoute = async (
   const providers = options.dataSource.getRepository(AiProvider);
 
   const admin = { preHandler: requireRole('admin') };
+
+  app.post('/api/ai-providers/models', admin, async (request, reply) => {
+    const body = discoverModelsBodySchema.parse(request.body);
+    if (!body.apiKey && body.providerId) {
+      const saved = await providers.findOneBy({ id: body.providerId });
+      if (!saved) return reply.code(404).send(NOT_FOUND);
+      if (saved.kind !== body.kind || saved.baseUrl !== body.baseUrl)
+        return reply.code(400).send({
+          message: 'Provider settings changed. Enter the API key again.',
+        });
+      body.apiKey = saved.apiKey;
+    }
+    if (!body.apiKey && body.kind !== 'openai-compatible')
+      return reply.code(400).send({ message: 'API key required' });
+    try {
+      return await discoverModels(body);
+    } catch {
+      return reply
+        .code(502)
+        .send({ message: 'Could not list models. Enter a model manually.' });
+    }
+  });
 
   app.get(
     '/api/ai-providers',
@@ -97,6 +121,16 @@ export const aiProvidersRoute = async (
             'Create a separate connection for a different provider.',
           );
         const isSwitching = kind !== existing.kind;
+        if (
+          !isSwitching &&
+          existing.apiKey &&
+          settings.apiKey === undefined &&
+          settings.baseUrl !== undefined &&
+          settings.baseUrl !== existing.baseUrl
+        )
+          throw new SubscriptionAuthError(
+            'Re-enter the API key for the new base URL.',
+          );
         const cleared = isSwitching
           ? {
               apiKey: null,
