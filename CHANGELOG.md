@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.5.0](https://github.com/ars2062/mergewise/compare/@mergewise/server@0.4.1...@mergewise/server@0.5.0) (2026-12-19)
+
+
+### Features
+
+* resume interrupted runs and trigger merge request actions ([a4e6b52](https://github.com/ars2062/mergewise/commit/a4e6b52b1d3bda463ba1f64ab49ed91a6bc4d230))
+* **server:** checkpoint agent runs and support manual merge request actions ([e80f5e6](https://github.com/ars2062/mergewise/commit/e80f5e6df86df04454dbeacb649a006d3761f98c))
+* **shared:** define run controls and merge request previews ([5c48e29](https://github.com/ars2062/mergewise/commit/5c48e29e04848e87c429de528baa1d379dcc644a))
+* **web:** add merge request actions and resumable run controls ([a47340c](https://github.com/ars2062/mergewise/commit/a47340cb10c9c579681cec39cc015951ca17b682))
+
 ## [0.4.1](https://github.com/ars2062/mergewise/compare/@mergewise/server@0.4.0...@mergewise/server@0.4.1) (2026-12-19)
 
 
