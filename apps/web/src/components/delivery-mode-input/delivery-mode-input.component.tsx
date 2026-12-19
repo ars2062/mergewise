@@ -1,4 +1,4 @@
-import { Radio, Stack, Text } from '@mantine/core';
+import { Group, Radio, Stack, Text } from '@mantine/core';
 import { DELIVERY_MODES, type DeliveryMode } from '@mergewise/shared';
 
 export const DELIVERY_MODE_INFO: Record<
@@ -37,15 +37,31 @@ export const DeliveryModeInput = (props: DeliveryModeInputProps) => {
     >
       <Stack gap="xs" mt="xs">
         {DELIVERY_MODES.map((mode) => (
-          <Radio.Card key={mode} value={mode} p="sm" radius="md">
-            <Stack gap={2}>
-              <Text fw={500} size="sm">
-                {DELIVERY_MODE_INFO[mode].label}
-              </Text>
-              <Text c="dimmed" size="xs">
-                {DELIVERY_MODE_INFO[mode].description}
-              </Text>
-            </Stack>
+          <Radio.Card
+            key={mode}
+            value={mode}
+            p="sm"
+            radius="md"
+            bd={
+              value === mode
+                ? '1px solid var(--mantine-primary-color-filled)'
+                : undefined
+            }
+            bg={
+              value === mode ? 'var(--mantine-primary-color-light)' : undefined
+            }
+          >
+            <Group wrap="nowrap" align="flex-start">
+              <Radio.Indicator />
+              <Stack gap={2}>
+                <Text fw={500} size="sm">
+                  {DELIVERY_MODE_INFO[mode].label}
+                </Text>
+                <Text c="dimmed" size="xs">
+                  {DELIVERY_MODE_INFO[mode].description}
+                </Text>
+              </Stack>
+            </Group>
           </Radio.Card>
         ))}
       </Stack>

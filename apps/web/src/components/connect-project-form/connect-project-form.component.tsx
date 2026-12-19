@@ -105,11 +105,24 @@ export const ConnectProjectForm = (props: ConnectProjectFormProps) => {
                 disabled={project.isConnected}
                 p="xs"
                 radius="md"
+                bd={
+                  externalId === project.externalId
+                    ? '1px solid var(--mantine-primary-color-filled)'
+                    : undefined
+                }
+                bg={
+                  externalId === project.externalId
+                    ? 'var(--mantine-primary-color-light)'
+                    : undefined
+                }
               >
                 <Group justify="space-between" wrap="nowrap">
-                  <Text size="sm" truncate>
-                    {project.pathWithNamespace}
-                  </Text>
+                  <Group wrap="nowrap">
+                    <Radio.Indicator />
+                    <Text size="sm" truncate>
+                      {project.pathWithNamespace}
+                    </Text>
+                  </Group>
                   {project.isConnected && (
                     <Badge size="xs" variant="light">
                       Connected
