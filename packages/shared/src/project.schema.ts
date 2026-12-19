@@ -51,6 +51,7 @@ export const projectConfigSchema = z.object({
     .min(10_000)
     .max(10_000_000)
     .default(1_000_000),
+  reviewCompactAtTokens: z.number().int().min(0).max(10_000_000).default(0),
   timeoutMinutes: z.number().int().min(1).max(60).default(10),
 });
 

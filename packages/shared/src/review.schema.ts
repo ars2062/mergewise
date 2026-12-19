@@ -159,6 +159,7 @@ export type ReviewThreadDto = {
 
 export type ReviewDetailDto = ReviewListItemDto & {
   deliveryMode: string;
+  canCompact?: boolean;
   progress?: RunProgress | null;
   preview?: RunPreview | null;
   isDryRun: boolean;
@@ -212,7 +213,11 @@ export const limitsSchema = z.object({
   timeoutMinutes: z.number().int().min(1).max(60),
 });
 export type RunLimits = z.infer<typeof limitsSchema>;
-export type RunProgress = RunLimits & { steps: number; elapsed: number };
+export type RunProgress = RunLimits & {
+  steps: number;
+  elapsed: number;
+  lastCompaction?: { before: number; after: number; summarized: boolean };
+};
 export type RunPreview = {
   field: 'title' | 'description';
   original: string;
