@@ -19,7 +19,15 @@ export const REVIEW_TAG_NAMES = REVIEW_TAGS.map((t) => t.tag) as [
 export const reviewTagSchema = z.enum(REVIEW_TAG_NAMES);
 
 export type ReviewStatus =
-  'running' | 'completed' | 'failed' | 'superseded' | 'skipped';
+  | 'queued'
+  | 'pausing'
+  | 'paused'
+  | 'exhausted'
+  | 'running'
+  | 'completed'
+  | 'failed'
+  | 'superseded'
+  | 'skipped';
 
 /** `pending`: waits in the inbox; `dropped`: removed by a guardrail or the comment limit. */
 export type FindingState = 'pending' | 'rejected' | 'posted' | 'dropped';
@@ -79,6 +87,10 @@ export const JOB_TYPES = [
 export type JobType = (typeof JOB_TYPES)[number];
 
 export const REVIEW_STATUSES = [
+  'queued',
+  'pausing',
+  'paused',
+  'exhausted',
   'running',
   'completed',
   'failed',
@@ -147,6 +159,8 @@ export type ReviewThreadDto = {
 
 export type ReviewDetailDto = ReviewListItemDto & {
   deliveryMode: string;
+  progress?: RunProgress | null;
+  preview?: RunPreview | null;
   isDryRun: boolean;
   sinceSha: string | null;
   summary: string | null;
@@ -190,4 +204,25 @@ export type DashboardDto = {
     tag: ReviewTag | null;
     url: string | null;
   }[];
+};
+
+export const limitsSchema = z.object({
+  maxSteps: z.number().int().min(5).max(200),
+  maxTotalTokens: z.number().int().min(10000).max(10000000),
+  timeoutMinutes: z.number().int().min(1).max(60),
+});
+export type RunLimits = z.infer<typeof limitsSchema>;
+export type RunProgress = RunLimits & { steps: number; elapsed: number };
+export type RunPreview = {
+  field: 'title' | 'description';
+  original: string;
+  value: string;
+};
+export const manualActionSchema = z.enum(['review', 'title', 'description']);
+export type OpenMrDto = {
+  iid: number;
+  title: string;
+  webUrl: string;
+  isDraft: boolean;
+  latest?: { id: string; status: ReviewStatus };
 };
