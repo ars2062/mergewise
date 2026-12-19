@@ -90,7 +90,9 @@ A **Partial review** means the reviewer ran out of budget, stopped making progre
 
 Mergewise saves accepted findings after each step. When a partial review ends, approval projects show the findings in the inbox. Draft and publish projects send them to GitLab. Dry runs keep them in Mergewise. If budget remains, choose **Resume** to continue on the same revision. Previously posted comments count toward the run’s limit, and dismissed findings stay dismissed.
 
-**Compact & resume** appears on paused or partial reviews with older file, diff or search results to trim. It works even when automatic compaction is off. A summary can use one model turn. For large manual requests, the model may receive excerpts from each read. If the summary cannot fit or fails, Mergewise trims the results without notes. Findings and the full trace remain available. The run shows the last estimated change in history size.
+**Compact & resume** appears on paused or partial reviews with older file, diff or search results to trim. It works even when automatic compaction is off. A summary can use one model turn. For large manual requests, the model may receive excerpts from each read. The run shows the last estimated change in history size.
+
+After compaction or resume, Mergewise tells the reviewer which groups are complete, which files still need review, which lines it inspected, and which findings and open questions it recorded. This progress survives even if the summary fails. The reviewer can retrieve exact lines again when needed. The full trace remains available.
 
 If the provider reports a context overflow and a saved review has removable results, Mergewise pauses it. Manual compaction can then trim even the newest batch. Used tokens still count. Admins can select **Compact saved context before continuing** when raising limits.
 

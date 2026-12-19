@@ -8,11 +8,18 @@ import {
   parseUnifiedDiff,
 } from '../../scm/index.js';
 import type { AgentStepRecord } from '../agent.service.js';
+import { redactSecrets } from '../model-input.util.js';
+import {
+  REVIEW_CONTEXT_PAGE_SIZE,
+  reviewContext,
+  type ReviewNotes,
+} from '../review-context.util.js';
 import {
   FINALIZE_AFTER,
   reviewGuidance,
   visibleReads,
 } from '../review-loop.util.js';
+import type { ReviewReport } from './review-report.tool.js';
 
 type Inspection = ReviewCoverage['inspections'][number];
 
@@ -62,8 +69,22 @@ const inspected = (change: FileChange, evidence?: Inspection) => {
 /** Tracks evidence from finished steps and checks group claims against this revision. */
 export const createReviewCoverage = (
   snapshot: DiffSnapshot,
+  report: ReviewReport,
+  changedSince: string[] | null,
   previous?: ReviewCoverage,
 ) => {
+  const notes: ReviewNotes = { open: [] };
+  const changedPaths = changedSince && new Set(changedSince);
+  const scope = new Set(
+    snapshot.changes
+      .filter(
+        (change) =>
+          !changedPaths ||
+          changedPaths.has(change.newPath) ||
+          changedPaths.has(change.oldPath),
+      )
+      .map((change) => change.newPath),
+  );
   const { headSha, baseSha } = snapshot.diffRefs;
   const coverage: ReviewCoverage = previous ?? {
     headSha,
@@ -82,8 +103,23 @@ export const createReviewCoverage = (
 
   let visible = visibleReads([]);
   const supportCalls = new Set<string>();
-  const prepare = (messages: import('ai').ModelMessage[], system: string) => {
+  const prepare = (
+    messages: import('ai').ModelMessage[],
+    system: string,
+    recovering: boolean,
+  ) => {
     visible = visibleReads(messages);
+    if (recovering) {
+      const { context, next } = reviewContext(coverage, notes, report);
+      system +=
+        '\n\nContinue from saved review progress. Only completed groups are finished. Address open questions before completing related files. Do not repeat recorded findings. Retrieve exact evidence only when needed.\n' +
+        context;
+      if (next !== null)
+        system +=
+          '\nMore progress is available through get_review_progress at offset ' +
+          next +
+          '.';
+    }
     return reviewGuidance(coverage.stalledSteps ?? 0, system);
   };
   const record = (records: AgentStepRecord[]) => {
@@ -91,6 +127,7 @@ export const createReviewCoverage = (
     for (const step of records) {
       if (
         step.isError ||
+        step.toolName === 'get_review_progress' ||
         !step.toolName ||
         (step.output &&
           typeof step.output === 'object' &&
@@ -149,6 +186,7 @@ export const createReviewCoverage = (
         if (mergeRange(item, start, end)) progressed = true;
       }
     }
+    coverage.uncheckedFiles = [...scope].filter((path) => !completed.has(path));
     if (records.length)
       coverage.stalledSteps = progressed ? 0 : (coverage.stalledSteps ?? 0) + 1;
     return coverage;
@@ -161,13 +199,12 @@ export const createReviewCoverage = (
       files: z.array(z.string().min(1)).min(1),
       checks: z.array(z.string().trim().min(1)).min(1),
       summary: z.string().trim().min(1).max(1000),
-      remainingQuestions: z.array(z.string().trim().min(1)).default([]),
+      remainingQuestions: z
+        .array(z.string().trim().min(1).max(500))
+        .max(10)
+        .default([]),
     }),
     execute: async ({ files, remainingQuestions }) => {
-      if (remainingQuestions.length)
-        return {
-          error: 'Resolve outstanding questions before completing this group.',
-        };
       if (
         new Set(files).size !== files.length ||
         files.some((path) => completed.has(path))
@@ -175,9 +212,27 @@ export const createReviewCoverage = (
         return {
           error: 'Submit each file once. Omit previously completed files.',
         };
+      if (remainingQuestions.length && files.every((path) => scope.has(path))) {
+        const existing = notes.open.find(
+          (item) =>
+            item.files.length === files.length &&
+            item.files.every((path) => files.includes(path)),
+        );
+        const questions = remainingQuestions.map(redactSecrets);
+        if (existing)
+          existing.questions = [
+            ...new Set([...existing.questions, ...questions]),
+          ];
+        else notes.open.push({ files, questions });
+        return {
+          error: 'Questions saved. Resolve them before completing this group.',
+        };
+      }
       const missing = files.filter((path) => {
         const change = changes.get(path);
-        return !change || !inspected(change, evidence.get(path));
+        return (
+          !scope.has(path) || !change || !inspected(change, evidence.get(path))
+        );
       });
       if (missing.length)
         return {
@@ -186,8 +241,24 @@ export const createReviewCoverage = (
           missing,
         };
       for (const path of files) completed.add(path);
+      notes.open = notes.open.filter((item) =>
+        item.files.some((path) => !completed.has(path)),
+      );
       return { completed: files.length };
     },
   });
-  return { record, complete, prepare, visible: () => visible };
+  const progress = tool({
+    description:
+      'Read the next page of saved progress when the review context is truncated. Use the supplied offset.',
+    inputSchema: z.object({
+      offset: z
+        .number()
+        .int()
+        .nonnegative()
+        .multipleOf(REVIEW_CONTEXT_PAGE_SIZE),
+    }),
+    execute: async ({ offset }) =>
+      reviewContext(coverage, notes, report, offset),
+  });
+  return { record, complete, prepare, notes, progress, visible: () => visible };
 };

@@ -189,8 +189,13 @@ export const runReviewJob = async (deps: JobDeps, job: ReviewJob) => {
     }
     const fragments = (await plugins?.promptFragments()) ?? '';
     const snapshot = { diffRefs: mr.diffRefs, changes };
-    const coverage = createReviewCoverage(snapshot, savedCoverage);
     const report: ReviewReport = { findings: [], summary: null };
+    const coverage = createReviewCoverage(
+      snapshot,
+      report,
+      changedSince,
+      savedCoverage,
+    );
     const openThreads =
       changedSince && botUsername
         ? openBotThreads(discussions, botUsername).filter(
@@ -259,6 +264,7 @@ export const runReviewJob = async (deps: JobDeps, job: ReviewJob) => {
             : {}),
           ...(await plugins?.tools()),
           complete_review_task: coverage.complete,
+          get_review_progress: coverage.progress,
           ...(openThreads.length > 0 &&
             createResolveFixedThreadTool({
               openThreadIds: new Set(openThreads.map((thread) => thread.id)),
@@ -292,22 +298,9 @@ export const runReviewJob = async (deps: JobDeps, job: ReviewJob) => {
           for (const row of rows) recorded.add(row.fingerprint);
           saved.push(...rows);
         },
-        prepareReviewStep: (messages, instructions) => {
-          const outstanding = savedCoverage?.uncheckedFiles;
-          if (outstanding) {
-            const done = new Set(
-              savedCoverage.groups.flatMap((group) => group.files),
-            );
-            const remaining = outstanding.filter((path) => !done.has(path));
-            instructions += remaining.length
-              ? '\n\nResume the partial review. Inspect these outstanding changes without repeating recorded findings.\n' +
-                wrapUntrusted('unchecked files', JSON.stringify(remaining))
-              : '\n\nAll groups have been reviewed. Submit any remaining verified findings and finish the review.';
-          }
-          return coverage.prepare(messages, instructions);
-        },
+        prepareReviewStep: coverage.prepare,
       },
-      { report, fixed, proposals },
+      { report, fixed, proposals, notes: coverage.notes },
     ).catch((error) => {
       if (!(error instanceof PartialReviewError)) throw error;
       reason = error.message;
@@ -317,18 +310,7 @@ export const runReviewJob = async (deps: JobDeps, job: ReviewJob) => {
         'Project memory could not be read; the run was stopped.',
         { cause: memoryFailures[0] },
       );
-    const progress = review.progress?.coverage;
-    const completed = new Set(progress?.groups.flatMap((group) => group.files));
-    const unchecked = changes
-      .filter(
-        (change) =>
-          (!changedSince ||
-            changedSince.includes(change.newPath) ||
-            changedSince.includes(change.oldPath)) &&
-          !completed.has(change.newPath),
-      )
-      .map((change) => change.newPath);
-    if (progress) progress.uncheckedFiles = unchecked;
+    const unchecked = review.progress?.coverage?.uncheckedFiles ?? [];
     if (unchecked.length) reason ??= 'Some changed files remain unchecked.';
     if (!report.summary?.trim())
       reason ??= 'The reviewer did not submit a final summary.';

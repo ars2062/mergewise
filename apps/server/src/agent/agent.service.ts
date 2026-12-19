@@ -36,6 +36,7 @@ export type RunAgentOptions = {
   prepareReviewStep?: (
     messages: import('ai').ModelMessage[],
     system: string,
+    recovering: boolean,
   ) =>
     | { system: string; activeTools?: string[]; toolChoice?: 'required' }
     | undefined;
@@ -77,6 +78,7 @@ export const runAgent = async (options: RunAgentOptions) => {
     { role: 'user' as const, content: prompt },
   ];
   let transcript = [...history];
+  let recovering = !!options.snapshot;
   const prior = options.offset ?? 0;
   const started = Date.now();
   const controller = new AbortController();
@@ -115,6 +117,7 @@ export const runAgent = async (options: RunAgentOptions) => {
           force || budget.reviewCompactAtTokens
             ? await compactReview({
                 messages,
+                hasCoverage: !!options.prepareReviewStep,
                 threshold: budget.reviewCompactAtTokens || 32000,
                 force,
                 includeLatest: force && options.snapshot?.contextFull,
@@ -128,6 +131,7 @@ export const runAgent = async (options: RunAgentOptions) => {
               })
             : undefined;
         if (compacted) {
+          recovering = true;
           transcript = [...compacted.messages];
           if (compacted.usage) {
             stepNumber++;
@@ -152,15 +156,17 @@ export const runAgent = async (options: RunAgentOptions) => {
             );
         }
         const baseSystem = options.snapshot?.system ?? system;
+        const prepared = options.prepareReviewStep?.(
+          compacted?.messages ?? messages,
+          baseSystem,
+          recovering,
+        );
         return {
           messages: compacted?.messages,
-          ...options.prepareReviewStep?.(
-            compacted?.messages ?? messages,
-            baseSystem,
-          ),
+          ...prepared,
           ...(needsReporting() && {
             system:
-              baseSystem +
+              (prepared?.system ?? baseSystem) +
               '\n\nReporting budget reached. Submit verified findings and completed groups now. Call finish_review with a concise summary, including any unchecked work. Do not invent findings.',
             activeTools: [
               'add_finding',

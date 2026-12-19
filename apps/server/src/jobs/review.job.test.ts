@@ -532,7 +532,7 @@ describe('review job', () => {
       model.current = continuation;
       await run({ runId: partial.id });
       expect(JSON.stringify(continuation.doGenerateCalls[0].prompt)).toContain(
-        'Resume the partial review',
+        'Continue from saved review progress',
       );
       expect(await latestReview()).toMatchObject({
         status: 'completed',
@@ -786,6 +786,113 @@ describe('review job', () => {
       'Earlier result compacted',
     );
   });
+
+  it.each([false, true])(
+    'restores open checks and evidence when a partial run resumes (compact=%s)',
+    async (compact) => {
+      await useMode('draft', { maxSteps: 5 });
+      const path = 'src/a.ts';
+      const other = 'src/b.ts';
+      const gitlab = stubFakeGitlab({
+        files: { [path]: 'unique-source-line\n' + 'x'.repeat(5000) },
+        extraDiffs: [
+          { path: other, diff: '@@ -0,0 +1 @@\n+export const b = 1;' },
+        ],
+      });
+      const finding = {
+        tool: 'add_finding',
+        input: { category: 'correctness', comment: BUG, path, line: 3 },
+      };
+      const pending = completeGroup(other);
+      const question = 'Does b have a fallback?';
+      model.current = scriptedModel([
+        [{ tool: 'read_file', input: { path } }],
+        [{ tool: 'get_file_diff', input: { path } }],
+        [finding, completeGroup(path)],
+        [{ tool: 'get_file_diff', input: { path: other } }],
+        [
+          {
+            ...pending,
+            input: { ...pending.input, remainingQuestions: [question] },
+          },
+        ],
+      ]);
+      await run();
+      const partial = (await latestReview())!;
+      expect(partial.status).toBe('partial');
+      expect(JSON.parse(partial.checkpoint!).state.notes.open).toEqual([
+        { files: [other], questions: [question] },
+      ]);
+      expect(gitlab.writes()).toHaveLength(1);
+      const result = await t.inject({
+        method: 'POST',
+        url: `/api/reviews/${partial.id}/continue`,
+        payload: {
+          compact,
+          maxSteps: 8,
+          maxTotalTokens: 1000000,
+          timeoutMinutes: 10,
+        },
+      });
+      expect(result.statusCode).toBe(200);
+      await dataSource
+        .getRepository(Review)
+        .update(partial.id, { status: 'running' });
+      const resumed = scriptedModel([
+        [finding],
+        [pending],
+        [
+          {
+            tool: 'finish_review',
+            input: { summary: 'Checked the fallback.' },
+          },
+        ],
+      ]);
+      const generate = resumed.doGenerate.bind(resumed);
+      const instructions: string[] = [];
+      let summaries = 0;
+      resumed.doGenerate = async (request) => {
+        if (!request.tools?.length) {
+          summaries++;
+          throw new Error('Summary unavailable');
+        }
+        const system = request.prompt.find(
+          (message) => message.role === 'system',
+        );
+        instructions.push(system?.content ?? '');
+        return generate(request);
+      };
+      model.current = resumed;
+      await run({ runId: partial.id });
+      expect(summaries).toBe(compact ? 1 : 0);
+      expect(instructions[0]).toContain(question);
+      expect(instructions[0]).toContain('"completedGroups":[["src/a.ts"]]');
+      expect(instructions[0]).toContain('"unchecked":["src/b.ts"]');
+      expect(instructions[0]).toContain('"lines":[[1,2]]');
+      expect(instructions[0]).toContain('a / 0 is Infinity');
+      expect(instructions[2]).toContain('Reporting budget reached');
+      expect(instructions[2]).toContain('"openQuestions":[]');
+      expect(instructions[2]).not.toContain(question);
+      expect(
+        JSON.stringify(resumed.doGenerateCalls[0].prompt).includes(
+          'unique-source-line',
+        ),
+      ).toBe(!compact);
+      const review = (await latestReview())!;
+      expect(review.status).toBe('completed');
+      expect(review.progress?.coverage?.uncheckedFiles).toEqual([]);
+      expect(gitlab.writes()).toHaveLength(1);
+      expect(
+        await dataSource
+          .getRepository(Finding)
+          .countBy({ reviewId: partial.id }),
+      ).toBe(1);
+      const trace = await dataSource
+        .getRepository(ReviewStep)
+        .findOneBy({ reviewId: partial.id, stepNumber: 1 });
+      expect(JSON.stringify(trace?.output)).toContain('unique-source-line');
+    },
+  );
 
   it.each([false, true])(
     'continues a saved review without replaying steps (compact=%s)',
