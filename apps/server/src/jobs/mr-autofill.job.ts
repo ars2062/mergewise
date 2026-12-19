@@ -92,10 +92,16 @@ export const runMrAutofillJob = async (deps: JobDeps, job: MrAutofillJob) => {
           timeoutMs: config.timeoutMinutes * 60_000,
         },
         stopTools: [stopTool],
+        requireStopTool: true,
         onStep: recordSteps,
       });
       usage.inputTokens += run.usage.inputTokens;
       usage.outputTokens += run.usage.outputTokens;
+      if (!result[field]) {
+        throw new Error(
+          `No ${field} generated: the model did not submit it within the step budget.`,
+        );
+      }
     }
 
     const update: { title?: string; description?: string } = {};

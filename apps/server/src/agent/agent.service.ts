@@ -29,6 +29,8 @@ export type RunAgentOptions = {
   budget: AgentBudget;
   /** Tools that end the run once called. */
   stopTools: string[];
+  /** Requires tool calls and reserves the final step for a stop tool. */
+  requireStopTool?: boolean;
   /** Called after every model step with its tool calls and text, e.g. to store the trace. */
   onStep: (records: AgentStepRecord[]) => Promise<void>;
 };
@@ -64,6 +66,13 @@ export const runAgent = async (options: RunAgentOptions) => {
       system,
       prompt,
       tools,
+      toolChoice: options.requireStopTool ? 'required' : undefined,
+      prepareStep: options.requireStopTool
+        ? ({ stepNumber }) =>
+            stepNumber >= budget.maxSteps - 1
+              ? { activeTools: stopTools, toolChoice: 'required' }
+              : undefined
+        : undefined,
       stopWhen: [isStepCount(budget.maxSteps), hasToolCall(...stopTools)],
       abortSignal: controller.signal,
       maxRetries: 2,

@@ -13,6 +13,7 @@ import {
 import { autofillBlock } from '../autofill/autofill.util.js';
 import { dataSource } from '../db/data-source.js';
 import { Project } from '../db/entities/project.entity.js';
+import { Review } from '../db/entities/review.entity.js';
 import { createTestApp, type TestApp } from '../test/app.util.js';
 import { stubFakeGitlab } from '../test/fake-gitlab.util.js';
 import { createJobFixtures } from '../test/job.util.js';
@@ -110,6 +111,84 @@ describe('autofill and ask jobs', () => {
       gitlab.writes().map((c) => c.method + ' ' + c.path.split('/').pop()),
     ).toEqual(['POST notes']);
     expect(t.sentJobs).toEqual([]);
+  });
+
+  it('reserves the final autofill step for writing the description', async () => {
+    const scripted = scriptedModel([
+      ...Array.from({ length: 11 }, () => [
+        { tool: 'get_mr_overview', input: {} },
+      ]),
+      [
+        {
+          tool: 'set_mr_description',
+          input: { description: 'Adds a login form.' },
+        },
+      ],
+    ]);
+    model.current = scripted;
+    const gitlab = stubFakeGitlab({ description: '' });
+    await runMrAutofillJob(deps(), {
+      projectId: project.id,
+      mrIid: 12,
+      fields: ['description'],
+    });
+
+    expect(scripted.doGenerateCalls).toHaveLength(12);
+    expect(scripted.doGenerateCalls[0].toolChoice).toEqual({
+      type: 'required',
+    });
+    const last = scripted.doGenerateCalls.at(-1)!;
+    expect(last.tools).toHaveLength(1);
+    expect(last.tools?.[0]).toMatchObject({ name: 'set_mr_description' });
+    expect(last.toolChoice).toEqual({ type: 'required' });
+    expect(gitlab.writes().find((call) => call.method === 'PUT')?.body).toEqual(
+      {
+        description: autofillBlock('Adds a login form.', 'head1'),
+      },
+    );
+  });
+
+  it('fails when the model ends without submitting a description', async () => {
+    model.current = scriptedModel([]);
+    const gitlab = stubFakeGitlab({ description: '' });
+    await runMrAutofillJob(deps(), {
+      projectId: project.id,
+      mrIid: 12,
+      fields: ['description'],
+    });
+
+    const review = await dataSource.getRepository(Review).findOneOrFail({
+      where: { projectId: project.id, jobType: 'mrAutofill' },
+      order: { createdAt: 'DESC' },
+    });
+    expect(review.status).toBe('failed');
+    expect(review.error).toContain('tool call');
+    expect(gitlab.writes()).toEqual([]);
+  });
+
+  it('fails when the model spends its budget reading instead of submitting', async () => {
+    project = await dataSource
+      .getRepository(Project)
+      .save({ ...project, config: { maxSteps: 5 } });
+    const scripted = scriptedModel(
+      Array.from({ length: 5 }, () => [{ tool: 'get_mr_overview', input: {} }]),
+    );
+    model.current = scripted;
+    const gitlab = stubFakeGitlab({ description: '' });
+    await runMrAutofillJob(deps(), {
+      projectId: project.id,
+      mrIid: 12,
+      fields: ['description'],
+    });
+
+    const review = await dataSource.getRepository(Review).findOneOrFail({
+      where: { projectId: project.id, jobType: 'mrAutofill' },
+      order: { createdAt: 'DESC' },
+    });
+    expect(scripted.doGenerateCalls).toHaveLength(5);
+    expect(review.status).toBe('failed');
+    expect(review.error).toContain('No description generated');
+    expect(gitlab.writes()).toEqual([]);
   });
 
   it('skips the title when its marker is gone and writes nothing in dry run', async () => {

@@ -184,6 +184,77 @@ describe('decideGitlabJobs: comment events', () => {
     expect(decideNote(noteEvent({ note: '/ai-review ask' }))).toEqual([]);
   });
 
+  it.each([99, '99'])('runs explicit bot commands with user id %s', (id) => {
+    const commands = [
+      '/ai-review',
+      '/ai-review review',
+      '/ai-review Describe',
+      '/ai-review ask why a Map here?\nthanks',
+    ];
+    for (const note of commands) {
+      const expected = decideNote(noteEvent({ note }));
+      expect(expected).not.toEqual([]);
+      expect(decideNote(noteEvent({ note }, { user: { id } }))).toEqual(
+        expected,
+      );
+    }
+  });
+
+  it('uses the configured command prefix for bot commands', () => {
+    const custom = {
+      ...context,
+      config: projectConfigSchema.parse({ commandPrefix: '/review' }),
+    };
+    expect(
+      decideGitlabJobs(
+        'Note Hook',
+        noteEvent({ note: '/review' }, { user: { id: 99 } }),
+        custom,
+      ),
+    ).toEqual([
+      {
+        name: 'review',
+        data: { projectId: 'p1', mrIid: 12, mode: 'full', isForced: true },
+      },
+    ]);
+  });
+
+  it.each([
+    'bug: Handle failed requests.',
+    'Use `/ai-review` to request another review.',
+    '> /ai-review',
+    '```\n/ai-review\n```',
+    '/ai-reviewer please',
+    '/ai-review dance',
+    '/ai-review ask',
+  ])('ignores automatic bot notes and invalid commands: %s', (note) => {
+    for (const type of [null, 'DiffNote', 'DiscussionNote']) {
+      expect(
+        decideNote(noteEvent({ note, type }, { user: { id: 99 } })),
+      ).toEqual([]);
+    }
+  });
+
+  it('ignores bot commands on system notes, other noteables and closed MRs', () => {
+    const bot = { user: { id: 99 } };
+    expect(
+      decideNote(noteEvent({ note: '/ai-review', system: true }, bot)),
+    ).toEqual([]);
+    expect(
+      decideNote(
+        noteEvent({ note: '/ai-review', noteable_type: 'Issue' }, bot),
+      ),
+    ).toEqual([]);
+    expect(
+      decideNote(
+        noteEvent(
+          { note: '/ai-review' },
+          { ...bot, merge_request: { iid: 12, state: 'merged' } },
+        ),
+      ),
+    ).toEqual([]);
+  });
+
   it('hands replies in threads to threadReply', () => {
     expect(
       decideNote(noteEvent({ type: 'DiffNote', note: 'intentional, ignore' })),
