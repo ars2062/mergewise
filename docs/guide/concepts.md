@@ -24,7 +24,7 @@ The webhook answer never waits for the model. Jobs run in a queue inside the sam
 | Comment `/ai-review describe`                                                | Rewrites the generated part of the description                                        |
 | Comment `/ai-review ask <question>`                                          | Answer in the same thread                                                             |
 
-The bot ignores its own comments and edits, so it never triggers itself. Markers, the skip label and the command prefix are [per project](/configuration/project-settings).
+Explicit commands also work when posted by the account used for the GitLab connection, so you can use your own token and request reviews from the same account. Other comments and MR edits from that account are ignored to prevent automatic replies from triggering more work. System notes and commands on closed MRs are ignored. Markers, the skip label and the command prefix are [per project](/configuration/project-settings).
 
 ## Comments and tags
 

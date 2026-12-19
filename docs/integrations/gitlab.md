@@ -8,6 +8,8 @@ Create a regular user, for example `review-bot`. Its name and avatar are what pe
 
 Add it to each project (or group) with at least the **Developer** role: it needs to read code, comment, edit MR descriptions and resolve threads. To let mergewise create the webhook for you, give it **Maintainer** on those projects.
 
+You can also use your own account's token. Explicit commands such as `/ai-review` work from that account; its other comments and MR events are ignored to prevent loops. A dedicated bot account lets your own MR opens, pushes and thread replies trigger work automatically.
+
 ## 2. Create a token
 
 As the bot user, create a personal access token with the **`api`** scope. Group and project access tokens work too. Set an expiry you'll remember to renew.

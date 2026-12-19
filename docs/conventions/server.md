@@ -93,6 +93,7 @@ pnpm dev                     # tsx watch, loads ../../.env
 - Order in `runThreadReplyJob`: plain dismissal (`isExplicitDismissal`, no model) → reply limit (`needsHuman`) → agent with `conclude_thread`. Every outcome is stored on `ReviewComment.threadOutcome`.
 - Incremental reviews get `resolve_fixed_thread` for the bot's open threads on changed files; ids not in that list are refused.
 - Autofill never overwrites people: markers are replaced in place, `Draft:` stays, generated description text sits in an `<!-- ai-autofill:v1 sha=… hash=… -->` block, and a block whose text no longer matches its hash is left alone (`src/autofill/autofill.util.ts`). The bot's own MR edit is ignored by the webhook, so the autofill job enqueues the review itself (`thenReview`).
+- Autofill requires tool calls and reserves the last model step for its output tool through `runAgent`'s `requireStopTool` option. A missing title or description fails the run; it must not be reported as a successful no-op.
 - Every job run is a `Review` row with its `jobType`; start one with `startJobRun` and load the MR with `loadJobContext` (`src/jobs/job-run.util.ts`). `finish` stores `costUsd` from the provider's per-million prices at that moment (`costOf`); it stays `null` when prices aren't set, and the UI shows `—`.
 - Dashboard numbers are SQL aggregates in `src/routes/dashboard.route.ts`, bucketed by UTC day (`to_char(... AT TIME ZONE 'UTC')`, never `date_trunc` → `Date`, which the driver reads in local time).
 
@@ -108,7 +109,7 @@ pnpm dev                     # tsx watch, loads ../../.env
 ## Webhooks and jobs
 
 - GitLab calls `POST /webhooks/gitlab/:projectId` (one URL per project, registered on connect). The route checks `X-Gitlab-Token` against the project's stored hash, then enqueues and answers 202. It never does work inline.
-- What an event triggers is decided by `decideGitlabJobs` (`src/webhooks/gitlab-event.util.ts`), a pure function. Change trigger rules there and in its test, nowhere else. Bot-authored events are always ignored, using `ScmConnection.botUserId` (set by the connection test).
+- What an event triggers is decided by `decideGitlabJobs` (`src/webhooks/gitlab-event.util.ts`), a pure function. Change trigger rules there and in its test, nowhere else. Explicit commands using the configured prefix are accepted from the connection's bot user, so a personal token can issue commands. Other bot-authored notes and all bot-authored MR events are ignored, using `ScmConnection.botUserId` (set by the connection test). System notes, non-MR notes and notes on closed MRs never trigger commands.
 - Job names and payloads live in `src/jobs/job.type.ts`. Payloads carry ids only (project, MR iid, discussion); a job reads the current MR when it runs.
 - Queues are `stately` and deduped by `singletonKey`: one waiting + one running job per MR and job type. A second push while a review waits is dropped on purpose; the waiting review reads the new head when it starts.
 - Route tests get a fake queue from `createTestApp()` (`t.sentJobs`). `src/queue/boss.test.ts` checks the dedupe against real pg-boss.
