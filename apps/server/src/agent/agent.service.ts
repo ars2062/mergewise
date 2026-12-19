@@ -21,7 +21,22 @@ export type AgentStepRecord = {
   isError: boolean;
 };
 
+export type Snapshot = {
+  messages: import('ai').ModelMessage[];
+  system: string;
+  done: boolean;
+  text: string;
+};
 export type RunAgentOptions = {
+  snapshot?: Snapshot;
+  offset?: number;
+  save?: (
+    snap: Snapshot,
+    usage: { inputTokens: number; outputTokens: number },
+    steps: number,
+    records: AgentStepRecord[],
+  ) => Promise<void>;
+
   model: LanguageModel;
   system: string;
   prompt: string;
@@ -47,7 +62,13 @@ const isErrorOutput = (output: unknown) =>
  */
 export const runAgent = async (options: RunAgentOptions) => {
   const { model, system, prompt, tools, budget, stopTools, onStep } = options;
+  const history = options.snapshot?.messages ?? [
+    { role: 'user' as const, content: prompt },
+  ];
+  const transcript = [...history];
+  const prior = options.offset ?? 0;
   const controller = new AbortController();
+  let saveError: unknown;
   const timer = setTimeout(
     () =>
       controller.abort(
@@ -63,8 +84,8 @@ export const runAgent = async (options: RunAgentOptions) => {
   try {
     const result = await generateText({
       model,
-      system,
-      prompt,
+      system: options.snapshot?.system ?? system,
+      messages: history,
       tools,
       toolChoice: options.requireStopTool ? 'required' : undefined,
       prepareStep: options.requireStopTool
@@ -86,7 +107,7 @@ export const runAgent = async (options: RunAgentOptions) => {
         const records: AgentStepRecord[] = [];
         if (step.text.trim()) {
           records.push({
-            stepNumber,
+            stepNumber: prior + stepNumber,
             kind: 'text',
             toolName: null,
             input: null,
@@ -100,7 +121,7 @@ export const runAgent = async (options: RunAgentOptions) => {
           const output =
             part.type === 'tool-result' ? part.output : String(part.error);
           records.push({
-            stepNumber,
+            stepNumber: prior + stepNumber,
             kind: 'tool',
             toolName: part.toolName,
             input: calls.get(part.toolCallId) ?? part.input,
@@ -108,7 +129,28 @@ export const runAgent = async (options: RunAgentOptions) => {
             isError: part.type === 'tool-error' || isErrorOutput(output),
           });
         }
-        await onStep(records);
+        if (options.save) {
+          const done =
+            step.toolCalls.some((c) => stopTools.includes(c.toolName)) ||
+            !step.toolCalls.length;
+          transcript.push(...step.response.messages);
+          try {
+            await options.save(
+              {
+                messages: transcript,
+                system: options.snapshot?.system ?? system,
+                done,
+                text: step.text,
+              },
+              usage,
+              stepNumber,
+              records,
+            );
+          } catch (error) {
+            saveError = error;
+            controller.abort(error);
+          }
+        } else await onStep(records);
         if (usage.inputTokens + usage.outputTokens > budget.maxTotalTokens) {
           controller.abort(
             new AgentBudgetError(
@@ -118,8 +160,10 @@ export const runAgent = async (options: RunAgentOptions) => {
         }
       },
     });
+    if (saveError) throw saveError;
     return { usage, text: result.text, steps: stepNumber };
   } catch (error) {
+    if (saveError) throw saveError;
     if (controller.signal.reason instanceof AgentBudgetError) {
       throw controller.signal.reason;
     }

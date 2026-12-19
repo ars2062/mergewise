@@ -109,6 +109,14 @@ gitlab.get('/api/v4/user', async (request, reply) =>
 gitlab.get('/api/v4/personal_access_tokens/self', async () => ({
   scopes: ['api'],
 }));
+gitlab.get('/api/v4/projects/:id/merge_requests', async () => [
+  {
+    iid: 12,
+    title: 'Open change',
+    draft: true,
+    web_url: 'https://gitlab.example.com/group/browser-app/-/merge_requests/12',
+  },
+]);
 await gitlab.listen({ host: '127.0.0.1', port: 3101 });
 
 const { queue } = createFakeQueue();

@@ -1,5 +1,6 @@
 import type { PgBoss } from 'pg-boss';
 
+import { Review } from '../db/entities/review.entity.js';
 import { runAskJob } from './ask.job.js';
 import type {
   AskJob,
@@ -9,6 +10,7 @@ import type {
   ThreadReplyJob,
 } from './job.type.js';
 import type { JobDeps } from './job-run.util.js';
+import { loadJobContext } from './job-run.util.js';
 import { registerKnowledgeWorker } from './knowledge.job.js';
 import { runMrAutofillJob } from './mr-autofill.job.js';
 import { runReviewJob } from './review.job.js';
@@ -57,7 +59,54 @@ export const registerWorkers = async (boss: PgBoss, deps: JobDeps) => {
       name,
       { localConcurrency: CONCURRENCY[name] },
       async (jobs) => {
-        for (const job of jobs) await handler(deps, job.data);
+        for (const job of jobs) {
+          const data = job.data as ReviewJob;
+          if (!data.runId) {
+            await handler(deps, data);
+            continue;
+          }
+          const repo = deps.dataSource.getRepository(Review),
+            id = data.runId;
+          if (
+            !(
+              await repo.update({ id, status: 'queued' }, { status: 'running' })
+            ).affected
+          )
+            continue;
+          try {
+            const r = await repo.findOneByOrFail({ id });
+            const ctx = await loadJobContext(
+              deps.dataSource,
+              data.projectId,
+              data.mrIid,
+            );
+            if (
+              !ctx ||
+              ctx.mr.diffRefs.headSha !== r.headSha ||
+              ctx.project.aiProvider?.model !== r.model ||
+              ctx.config.dryRun !== r.isDryRun ||
+              ctx.project.deliveryMode !== r.deliveryMode
+            ) {
+              await repo.update(id, {
+                status: 'superseded',
+                error: 'MR or project changed',
+                finishedAt: new Date(),
+                checkpoint: null,
+              });
+              continue;
+            }
+            await handler({ ...deps, context: ctx }, data);
+          } finally {
+            await repo.update(
+              { id, status: 'running' },
+              {
+                status: 'failed',
+                error: 'Run could not start or finish.',
+                finishedAt: new Date(),
+              },
+            );
+          }
+        }
       },
     );
   }

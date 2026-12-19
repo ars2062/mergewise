@@ -7,6 +7,12 @@ import type { FastifyBaseLogger } from 'fastify';
 import type { DataSource, EntityManager } from 'typeorm';
 
 import type { AgentStepRecord } from '../agent/agent.service.js';
+import {
+  AgentBudgetError,
+  runAgent,
+  type RunAgentOptions,
+  type Snapshot,
+} from '../agent/agent.service.js';
 import { redactMemoryTrace } from '../agent/model-input.util.js';
 import type { AiProvider } from '../db/entities/ai-provider.entity.js';
 import { Project } from '../db/entities/project.entity.js';
@@ -22,6 +28,7 @@ import {
 import type { JobName } from './job.type.js';
 
 export type JobDeps = {
+  context?: JobContext;
   dataSource: DataSource;
   queue: JobQueue;
   logger: FastifyBaseLogger;
@@ -69,56 +76,229 @@ export const loadJobContext = async (
 export const startJobRun = async (
   dataSource: DataSource,
   context: JobContext,
+  job: import('./job.type.js').JobRequest['data'],
   fields: { jobType: JobName; mode?: Review['mode']; sinceSha?: string | null },
 ) => {
   const reviews = dataSource.getRepository(Review);
   const steps = dataSource.getRepository(ReviewStep);
   const { project, config, mr } = context;
-  const run = await reviews.save(
-    reviews.create({
-      projectId: project.id,
-      mrIid: mr.iid,
-      mrTitle: mr.title,
-      mrWebUrl: mr.webUrl,
-      jobType: fields.jobType,
-      mode: fields.mode ?? null,
-      sinceSha: fields.sinceSha ?? null,
-      status: 'running',
-      headSha: mr.diffRefs.headSha,
-      deliveryMode: project.deliveryMode,
-      isDryRun: config.dryRun,
-      model: project.aiProvider?.model ?? null,
-    }),
-  );
-  let position = 0;
+  const run = job.runId
+    ? await reviews.findOneByOrFail({ id: job.runId })
+    : await reviews.save(
+        reviews.create({
+          projectId: project.id,
+          mrIid: mr.iid,
+          mrTitle: mr.title,
+          mrWebUrl: mr.webUrl,
+          jobType: fields.jobType,
+          mode: fields.mode ?? null,
+          sinceSha: fields.sinceSha ?? null,
+          status: 'running',
+          headSha: mr.diffRefs.headSha,
+          deliveryMode: project.deliveryMode,
+          isDryRun: config.dryRun,
+          model: project.aiProvider?.model ?? null,
+        }),
+      );
+  let position = await steps.countBy({ reviewId: run.id });
+  const cp: {
+    version: number;
+    job: typeof job;
+    mr: MergeRequest;
+    state?: Record<string, object>;
+    snap?: Snapshot;
+    phase?: string;
+    delivered?: string[];
+  } = run.checkpoint ? JSON.parse(run.checkpoint) : { version: 1, job, mr };
+  let stopped = false;
+  const stop = async (
+    status: 'paused' | 'exhausted' | 'superseded',
+    error: string,
+  ) => {
+    await reviews.update(run.id, {
+      status,
+      error,
+      checkpoint: status === 'superseded' ? null : run.checkpoint,
+    });
+    stopped = true;
+    throw new Error(error);
+  };
+  const agent = async (
+    options: RunAgentOptions,
+    state: Record<string, object>,
+    phase = 'main',
+    last = true,
+  ) => {
+    for (const [key, value] of Object.entries(cp.state ?? {}))
+      if (state[key]) Object.assign(state[key], value);
+    if (cp.phase === 'description' && phase === 'title')
+      return { usage: { inputTokens: 0, outputTokens: 0 }, steps: 0, text: '' };
+    if (cp.phase !== phase) {
+      cp.phase = phase;
+      delete cp.snap;
+    }
+    cp.state = state;
+    const progress = run.progress ?? {
+      maxSteps: options.budget.maxSteps,
+      maxTotalTokens: config.maxTotalTokens,
+      timeoutMinutes: config.timeoutMinutes,
+      steps: 0,
+      elapsed: 0,
+    };
+    const base = { ...progress },
+      input = run.inputTokens,
+      output = run.outputTokens,
+      start = Date.now();
+    const save = async (
+      snap?: Snapshot,
+      usage = { inputTokens: 0, outputTokens: 0 },
+      count = 0,
+      records: AgentStepRecord[] = [],
+    ) => {
+      if (snap) cp.snap = snap;
+      run.checkpoint = JSON.stringify(cp);
+      run.inputTokens = input + usage.inputTokens;
+      run.outputTokens = output + usage.outputTokens;
+      progress.steps = base.steps + count;
+      progress.elapsed = base.elapsed + Date.now() - start;
+      run.progress = progress;
+      run.costUsd = costOf(
+        project.aiProvider,
+        run.inputTokens,
+        run.outputTokens,
+      );
+      await dataSource.transaction(async (manager) => {
+        await recordSteps(records, manager);
+        await manager.update(Review, run.id, {
+          checkpoint: run.checkpoint,
+          progress,
+          inputTokens: run.inputTokens,
+          outputTokens: run.outputTokens,
+          costUsd: run.costUsd,
+        });
+      });
+      if (run.inputTokens + run.outputTokens >= progress.maxTotalTokens)
+        await stop('exhausted', 'Token budget used up');
+      if (progress.elapsed >= progress.timeoutMinutes * 60000)
+        await stop('exhausted', 'Time budget used up');
+      if (progress.steps >= progress.maxSteps && !(last && cp.snap?.done))
+        await stop('exhausted', 'Step budget used up');
+      if (await reviews.existsBy({ id: run.id, status: 'pausing' }))
+        await stop('paused', 'Paused by request');
+    };
+    await save();
+    let text = cp.snap?.text ?? '';
+    if (!cp.snap?.done) {
+      try {
+        const result = await runAgent({
+          ...options,
+          snapshot: cp.snap,
+          offset: base.steps,
+          save,
+          budget: {
+            maxSteps: progress.maxSteps - base.steps,
+            maxTotalTokens: progress.maxTotalTokens,
+            timeoutMs: progress.timeoutMinutes * 60000 - progress.elapsed,
+          },
+        });
+        text = result.text;
+      } catch (e) {
+        if (e instanceof AgentBudgetError) {
+          progress.elapsed = progress.timeoutMinutes * 60000;
+          await reviews.update(run.id, { progress });
+          await stop('exhausted', e.message);
+        }
+        throw e;
+      }
+    }
+    if (last) {
+      const current =
+        fields.jobType === 'review'
+          ? mr
+          : await context.scm.getMergeRequest(context.mrRef);
+      if (
+        current.state !== 'opened' ||
+        current.diffRefs.headSha !== run.headSha ||
+        (fields.jobType === 'mrAutofill' &&
+          (current.title !== cp.mr.title ||
+            current.description !== cp.mr.description))
+      )
+        await stop('superseded', 'MR changed or closed');
+      if (
+        !(
+          await reviews.update(
+            { id: run.id, status: 'running' },
+            { checkpoint: run.checkpoint },
+          )
+        ).affected
+      )
+        await stop('paused', 'Paused by request');
+      if (cp.snap) cp.snap.done = true;
+    }
+    return {
+      usage: { inputTokens: run.inputTokens, outputTokens: run.outputTokens },
+      text,
+      steps: progress.steps,
+    };
+  };
 
+  const recordSteps = async (
+    records: AgentStepRecord[],
+    manager = dataSource.manager,
+  ) => {
+    await manager.getRepository(ReviewStep).save(
+      records.map((record) => ({
+        ...record,
+        ...([
+          'search_project_knowledge',
+          'search_memory',
+          'read_memory',
+          'propose_memory',
+        ].includes(record.toolName ?? '')
+          ? {
+              input: redactMemoryTrace(record.input),
+              output: redactMemoryTrace(record.output),
+            }
+          : {}),
+        reviewId: run.id,
+        position: position++,
+      })),
+    );
+  };
   return {
     run,
-    recordSteps: async (records: AgentStepRecord[]) => {
-      await steps.save(
-        records.map((record) => ({
-          ...record,
-          ...([
-            'search_project_knowledge',
-            'search_memory',
-            'read_memory',
-            'propose_memory',
-          ].includes(record.toolName ?? '')
-            ? {
-                input: redactMemoryTrace(record.input),
-                output: redactMemoryTrace(record.output),
-              }
-            : {}),
-          reviewId: run.id,
-          position: position++,
-        })),
-      );
+    agent,
+    recordSteps,
+    isStopped: () => stopped,
+    deliver: async (key: string, write: () => Promise<unknown>) => {
+      if (cp.delivered?.includes(key)) return;
+      if (
+        !(
+          await reviews.update(
+            { id: run.id, status: 'running' },
+            { checkpoint: null },
+          )
+        ).affected
+      )
+        await stop('paused', 'Paused before delivery');
+      await write();
+      cp.delivered = [...(cp.delivered ?? []), key];
+      run.checkpoint = JSON.stringify(cp);
+      await reviews.update(run.id, { checkpoint: run.checkpoint });
     },
+
     finish: (
       changes: Partial<Review>,
       beforeFinish?: (manager: EntityManager) => Promise<void>,
     ) => {
-      const done = { ...run, ...changes };
+      if (stopped) return Promise.resolve(run);
+      const done = {
+        ...run,
+        ...changes,
+        checkpoint: null,
+        inputTokens: run.inputTokens,
+        outputTokens: run.outputTokens,
+      };
       const values = {
         ...done,
         costUsd: costOf(

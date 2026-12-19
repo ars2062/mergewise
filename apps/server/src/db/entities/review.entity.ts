@@ -1,3 +1,4 @@
+import type { RunPreview, RunProgress } from '@mergewise/shared';
 import type { DeliveryMode, ReviewStatus } from '@mergewise/shared';
 import {
   Column,
@@ -8,6 +9,7 @@ import {
   PrimaryGeneratedColumn,
 } from 'typeorm';
 
+import { encryptedColumn } from '../../crypto/secret.util.js';
 import type { JobName } from '../../jobs/job.type.js';
 import { Project } from './project.entity.js';
 
@@ -15,6 +17,13 @@ import { Project } from './project.entity.js';
 @Entity({ name: 'reviews' })
 @Index(['projectId', 'mrIid', 'createdAt'])
 export class Review {
+  @Column({ type: 'text', nullable: true, transformer: encryptedColumn })
+  checkpoint: string | null;
+  @Column({ type: 'jsonb', nullable: true })
+  progress: RunProgress | null;
+  @Column({ type: 'jsonb', nullable: true })
+  preview: RunPreview | null;
+
   @PrimaryGeneratedColumn('uuid')
   id: string;
 

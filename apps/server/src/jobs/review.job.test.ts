@@ -23,7 +23,7 @@ import { createTestApp, type TestApp } from '../test/app.util.js';
 import { fakeDiscussion, stubFakeGitlab } from '../test/fake-gitlab.util.js';
 import { scriptedModel } from '../test/scripted-model.util.js';
 import type { ReviewJob } from './job.type.js';
-import { runReviewJob } from './review.job.js';
+import { failInterruptedReviews, runReviewJob } from './review.job.js';
 
 const model = vi.hoisted(() => ({ current: null as LanguageModel | null }));
 
@@ -136,6 +136,135 @@ describe('review job', () => {
       project = saved;
     });
 
+  it('requires an admin to continue after token exhaustion and keeps project defaults', async () => {
+    await useMode('approval', { maxTotalTokens: 3000000 });
+    const script = standardScript();
+    model.current = script;
+    const generate = script.doGenerate.bind(script);
+    script.doGenerate = async (options) => {
+      const result = await generate(options);
+      return {
+        ...result,
+        usage: {
+          ...result.usage,
+          inputTokens: { ...result.usage.inputTokens, total: 3000001 },
+        },
+      };
+    };
+    const gitlab = stubFakeGitlab();
+    await run();
+    const r = (await latestReview())!;
+    expect(r).toMatchObject({
+      status: 'exhausted',
+      inputTokens: 3000001,
+      outputTokens: 20,
+    });
+    expect(script.doGenerateCalls).toHaveLength(1);
+    expect(gitlab.writes()).toHaveLength(0);
+    const extend = () =>
+      t.inject({
+        method: 'POST',
+        url: '/api/reviews/' + r.id + '/continue',
+        payload: { maxTotalTokens: 4000000, maxSteps: 40, timeoutMinutes: 10 },
+      });
+    await dataSource.query(
+      "UPDATE users SET role='maintainer' WHERE email='admin@example.com'",
+    );
+    try {
+      expect((await extend()).statusCode).toBe(403);
+    } finally {
+      await dataSource.query(
+        "UPDATE users SET role='admin' WHERE email='admin@example.com'",
+      );
+    }
+    expect((await extend()).statusCode).toBe(200);
+    expect((await latestReview())?.progress?.maxTotalTokens).toBe(4000000);
+    expect(
+      (
+        await dataSource
+          .getRepository(Project)
+          .findOneByOrFail({ id: project.id })
+      ).config.maxTotalTokens,
+    ).toBe(3000000);
+  });
+  it('pauses at a completed step and recovers interrupted work on restart', async () => {
+    await useMode('approval');
+    const gitlab = stubFakeGitlab();
+    const script = standardScript();
+    model.current = script;
+    const generate = script.doGenerate.bind(script);
+    let count = 0;
+    script.doGenerate = async (options) => {
+      if (++count === 2) {
+        const r = (await latestReview())!;
+        const response = await t.inject({
+          method: 'POST',
+          url: '/api/reviews/' + r.id + '/pause',
+        });
+        expect(response.statusCode).toBe(200);
+      }
+      return generate(options);
+    };
+    await run();
+    const r = (await latestReview())!;
+    expect(r).toMatchObject({ status: 'paused', inputTokens: 200 });
+    expect(gitlab.writes()).toHaveLength(0);
+    const repo = dataSource.getRepository(Review);
+    await repo.update(r.id, { status: 'running' });
+    await failInterruptedReviews(dataSource);
+    expect(await latestReview()).toMatchObject({ status: 'paused' });
+    const resume = () =>
+      t.inject({ method: 'POST', url: '/api/reviews/' + r.id + '/resume' });
+    expect((await resume()).statusCode).toBe(200);
+    expect((await resume()).statusCode).toBe(409);
+    await repo.update(r.id, { status: 'running' });
+    await run({ runId: r.id });
+    expect(await latestReview()).toMatchObject({
+      status: 'completed',
+      inputTokens: 300,
+    });
+    expect(
+      await dataSource.getRepository(Finding).countBy({ reviewId: r.id }),
+    ).toBe(1);
+  });
+  it('continues a saved review without replaying completed steps', async () => {
+    await useMode('draft', { maxSteps: 5 });
+    const gitlab = stubFakeGitlab();
+    model.current = scriptedModel(
+      Array.from({ length: 5 }, () => [
+        { tool: 'get_file_diff', input: { path: 'src/a.ts' } },
+      ]),
+    );
+    await run();
+    const r = (await latestReview())!;
+    expect(r).toMatchObject({
+      status: 'exhausted',
+      inputTokens: 500,
+      outputTokens: 100,
+    });
+    expect(gitlab.writes()).toHaveLength(0);
+    const response = await t.inject({
+      method: 'POST',
+      url: '/api/reviews/' + r.id + '/continue',
+      payload: { maxSteps: 10, maxTotalTokens: 1000000, timeoutMinutes: 10 },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(t.sentJobs[0].data).toMatchObject({ runId: r.id });
+    await dataSource.getRepository(Review).update(r.id, { status: 'running' });
+    model.current = scriptedModel([
+      [{ tool: 'finish_review', input: { summary: 'Done' } }],
+    ]);
+    await run({ runId: r.id });
+    expect(await latestReview()).toMatchObject({
+      id: r.id,
+      status: 'completed',
+      inputTokens: 600,
+      checkpoint: null,
+    });
+    expect(
+      await dataSource.getRepository(ReviewStep).countBy({ reviewId: r.id }),
+    ).toBe(6);
+  });
   it('posts draft notes in draft mode and keeps the guardrails in the trace', async () => {
     await useMode('draft');
     const gitlab = stubFakeGitlab();

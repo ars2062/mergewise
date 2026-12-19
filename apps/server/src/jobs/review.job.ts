@@ -1,7 +1,6 @@
 import type { MemoryContent } from '@mergewise/shared';
 import type { DataSource } from 'typeorm';
 
-import { runAgent } from '../agent/agent.service.js';
 import { selectFindingsToPost } from '../agent/guardrail.util.js';
 import { wrapUntrusted } from '../agent/model-input.util.js';
 import {
@@ -99,11 +98,15 @@ const loadKnownFingerprints = async (
  */
 export const runReviewJob = async (deps: JobDeps, job: ReviewJob) => {
   const { dataSource, queue, logger } = deps;
-  const context = await loadJobContext(dataSource, job.projectId, job.mrIid);
+  const context =
+    deps.context ??
+    (await loadJobContext(dataSource, job.projectId, job.mrIid));
   if (!context) return;
   const { project, config, scm, mrRef, mr } = context;
   const isSkipped =
-    !job.isForced && (mr.isDraft || mr.labels.includes(config.skipLabel));
+    !job.runId &&
+    !job.isForced &&
+    (mr.isDraft || mr.labels.includes(config.skipLabel));
   if (isSkipped) return;
 
   const headSha = mr.diffRefs.headSha;
@@ -116,15 +119,25 @@ export const runReviewJob = async (deps: JobDeps, job: ReviewJob) => {
     },
     order: { createdAt: 'DESC' },
   });
-  if (previous?.headSha === headSha && !job.isForced) return;
+  if (previous?.headSha === headSha && !job.runId && !job.isForced) return;
 
-  const sinceSha =
-    job.mode === 'incremental' && previous ? previous.headSha : null;
+  const sinceSha = job.runId
+    ? (
+        await dataSource
+          .getRepository(Review)
+          .findOneByOrFail({ id: job.runId })
+      ).sinceSha
+    : job.mode === 'incremental' && previous
+      ? previous.headSha
+      : null;
   const {
     run: review,
+    deliver,
+    agent: execute,
+    isStopped,
     recordSteps,
     finish,
-  } = await startJobRun(dataSource, context, {
+  } = await startJobRun(dataSource, context, job, {
     jobType: 'review',
     mode: sinceSha ? 'incremental' : 'full',
     sinceSha,
@@ -176,64 +189,67 @@ export const runReviewJob = async (deps: JobDeps, job: ReviewJob) => {
     const memorySystem = config.memoryEnabled
       ? `\n\n${MEMORY_GUIDANCE}${config.semanticEnabled && config.indexCode ? ' Use search_project_knowledge to locate related implementations and check their context before drawing conclusions.' : ''}`
       : '';
-    const result = await runAgent({
-      model: createLanguageModel(project.aiProvider),
-      system: fragments
-        ? `${system.prompt}\n\n## From plugins\n\n${fragments}${memorySystem}`
-        : system.prompt + memorySystem,
-      prompt:
-        sinceSha && changedSince
-          ? followUpPrompt(job.mrIid, sinceSha, changedSince, openThreads)
-          : `Review merge request !${job.mrIid}.`,
-      tools: {
-        ...createMrReadTools({
-          scm,
-          mrRef,
-          mr,
-          snapshot,
-          commits,
-          changedSinceLastReview: changedSince,
-        }),
-        ...createReviewReportTools({
-          snapshot,
-          knownFingerprints: known,
-          report,
-        }),
-        ...createLoadSkillTool(system.skills),
-        ...(config.memoryEnabled
-          ? createMemoryTools({
-              ...(config.semanticEnabled && config.indexCode
-                ? {
-                    headSha: context.mr.diffRefs.headSha,
-                    readHead: (path: string) =>
-                      scm.getFile(
-                        project.externalId,
-                        path,
-                        context.mr.diffRefs.headSha,
-                      ),
-                  }
-                : {}),
-              dataSource,
-              projectId: project.id,
-              proposals,
-              onFailure: (error) => memoryFailures.push(error),
-            })
-          : {}),
-        ...(await plugins?.tools()),
-        ...(openThreads.length > 0 &&
-          createResolveFixedThreadTool({
-            openThreadIds: new Set(openThreads.map((thread) => thread.id)),
-            fixed,
-          })),
+    const result = await execute(
+      {
+        model: createLanguageModel(project.aiProvider),
+        system: fragments
+          ? `${system.prompt}\n\n## From plugins\n\n${fragments}${memorySystem}`
+          : system.prompt + memorySystem,
+        prompt:
+          sinceSha && changedSince
+            ? followUpPrompt(job.mrIid, sinceSha, changedSince, openThreads)
+            : `Review merge request !${job.mrIid}.`,
+        tools: {
+          ...createMrReadTools({
+            scm,
+            mrRef,
+            mr,
+            snapshot,
+            commits,
+            changedSinceLastReview: changedSince,
+          }),
+          ...createReviewReportTools({
+            snapshot,
+            knownFingerprints: known,
+            report,
+          }),
+          ...createLoadSkillTool(system.skills),
+          ...(config.memoryEnabled
+            ? createMemoryTools({
+                ...(config.semanticEnabled && config.indexCode
+                  ? {
+                      headSha: context.mr.diffRefs.headSha,
+                      readHead: (path: string) =>
+                        scm.getFile(
+                          project.externalId,
+                          path,
+                          context.mr.diffRefs.headSha,
+                        ),
+                    }
+                  : {}),
+                dataSource,
+                projectId: project.id,
+                proposals,
+                onFailure: (error) => memoryFailures.push(error),
+              })
+            : {}),
+          ...(await plugins?.tools()),
+          ...(openThreads.length > 0 &&
+            createResolveFixedThreadTool({
+              openThreadIds: new Set(openThreads.map((thread) => thread.id)),
+              fixed,
+            })),
+        },
+        budget: {
+          maxSteps: config.maxSteps,
+          maxTotalTokens: config.maxTotalTokens,
+          timeoutMs: config.timeoutMinutes * 60_000,
+        },
+        stopTools: STOP_TOOLS,
+        onStep: recordSteps,
       },
-      budget: {
-        maxSteps: config.maxSteps,
-        maxTotalTokens: config.maxTotalTokens,
-        timeoutMs: config.timeoutMinutes * 60_000,
-      },
-      stopTools: STOP_TOOLS,
-      onStep: recordSteps,
-    });
+      { report, fixed, proposals },
+    );
     if (memoryFailures.length)
       throw new Error(
         'Project memory could not be read; the run was stopped.',
@@ -245,6 +261,10 @@ export const runReviewJob = async (deps: JobDeps, job: ReviewJob) => {
       report.summary ?? (result.text.trim().slice(0, 500) || null);
 
     const current = await scm.getMergeRequest(mrRef);
+    if (current.state !== 'opened') {
+      await finish({ status: 'superseded', error: 'MR closed' });
+      return;
+    }
     if (current.diffRefs.headSha !== headSha) {
       await finish({
         status: 'superseded',
@@ -263,24 +283,30 @@ export const runReviewJob = async (deps: JobDeps, job: ReviewJob) => {
       return;
     }
 
+    const alreadyPosted = job.runId
+      ? await loadKnownFingerprints(dataSource, project.id, job.mrIid)
+      : new Set<string>();
     const findingRepo = dataSource.getRepository(Finding);
     const { keep, drop } = selectFindingsToPost(
-      report.findings,
+      report.findings.filter((f) => !alreadyPosted.has(f.fingerprint)),
       config.maxComments,
     );
-    const saved = await findingRepo.save([
-      ...keep.map((f) =>
-        findingRepo.create({ ...f, reviewId: review.id, state: 'pending' }),
-      ),
-      ...drop.map((f) =>
-        findingRepo.create({
-          ...f,
-          reviewId: review.id,
-          state: 'dropped',
-          dropReason: `Over the limit of ${config.maxComments} comments`,
-        }),
-      ),
-    ]);
+    const previousFindings = await findingRepo.findBy({ reviewId: review.id });
+    const saved = previousFindings.length
+      ? previousFindings
+      : await findingRepo.save([
+          ...keep.map((f) =>
+            findingRepo.create({ ...f, reviewId: review.id, state: 'pending' }),
+          ),
+          ...drop.map((f) =>
+            findingRepo.create({
+              ...f,
+              reviewId: review.id,
+              state: 'dropped',
+              dropReason: `Over the limit of ${config.maxComments} comments`,
+            }),
+          ),
+        ]);
     const toPost = saved.filter((f) => f.state === 'pending');
 
     if (!config.dryRun) {
@@ -291,12 +317,18 @@ export const runReviewJob = async (deps: JobDeps, job: ReviewJob) => {
           openThreads,
         );
         for (const { discussionId } of fixed) {
-          await scm.replyToDiscussion(
-            mrRef,
-            discussionId,
-            `fixed in ${headSha.slice(0, 8)}.`,
+          if (!openThreads.some((thread) => thread.id === discussionId))
+            continue;
+          await deliver('reply:' + discussionId, () =>
+            scm.replyToDiscussion(
+              mrRef,
+              discussionId,
+              `fixed in ${headSha.slice(0, 8)}.`,
+            ),
           );
-          await scm.setDiscussionResolved(mrRef, discussionId, true);
+          await deliver('resolve:' + discussionId, () =>
+            scm.setDiscussionResolved(mrRef, discussionId, true),
+          );
           const comment = linked.get(discussionId);
           if (comment) {
             await dataSource
@@ -307,15 +339,20 @@ export const runReviewJob = async (deps: JobDeps, job: ReviewJob) => {
       }
       if (project.deliveryMode !== 'approval') {
         const delivery = { dataSource, scm, mrRef, snapshot, review };
-        await postFindings(
-          delivery,
-          toPost,
-          project.deliveryMode === 'draft' ? 'draft' : 'publish',
-        );
+        for (const finding of toPost)
+          await deliver('finding:' + finding.id, () =>
+            postFindings(
+              delivery,
+              [finding],
+              project.deliveryMode === 'draft' ? 'draft' : 'publish',
+            ),
+          );
         if (project.deliveryMode === 'publish') {
-          await upsertSummaryNote(
-            delivery,
-            toPost.filter((f) => f.state === 'posted'),
+          await deliver('summary', () =>
+            upsertSummaryNote(
+              delivery,
+              saved.filter((f) => f.state === 'posted'),
+            ),
           );
         }
       }
@@ -348,21 +385,28 @@ export const runReviewJob = async (deps: JobDeps, job: ReviewJob) => {
       })),
     });
   } catch (error) {
+    if (isStopped()) return;
     logger.error({ error, reviewId: review.id }, 'review failed');
     await finish({ status: 'failed', error: describeError(error) });
   }
 };
 
 /**
- * Marks jobs left `running` by a crashed process as failed, so they don't look stuck.
+ * Recover safe checkpoints and flag runs interrupted during an unconfirmed write.
  */
 // ponytail: assumes one server process; with several, scope this to runs this node started.
-export const failInterruptedReviews = (dataSource: DataSource) =>
+export const failInterruptedReviews = async (dataSource: DataSource) => {
+  await dataSource.query(
+    "UPDATE reviews SET status='paused',error='Interrupted by restart' WHERE status IN ('running','pausing') AND checkpoint IS NOT NULL",
+  );
+  return;
   dataSource.getRepository(Review).update(
     { status: 'running' },
     {
       status: 'failed',
-      error: 'The server restarted during the job.',
+      error:
+        'The server restarted without a safe checkpoint. Check GitLab for partial delivery before retrying.',
       finishedAt: new Date(),
     },
   );
+};

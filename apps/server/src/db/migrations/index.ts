@@ -1,3 +1,4 @@
+import { RunControls1797100000000 } from './1797100000000-RunControls.js';
 import { Knowledge1797000000000 } from './1797000000000-Knowledge.js';
 import { SubscriptionLoginDrafts1796983136775 } from './1796983136775-SubscriptionLoginDrafts.js';
 import { SubscriptionConnections1796930119403 } from './1796930119403-SubscriptionConnections.js';
@@ -26,4 +27,5 @@ export const migrations = [
   ProjectMemory1796931014775,
   SubscriptionLoginDrafts1796983136775,
   Knowledge1797000000000,
+  RunControls1797100000000,
 ];

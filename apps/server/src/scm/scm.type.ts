@@ -123,6 +123,10 @@ export type ScmProvider = {
   ): Promise<string>;
   deleteProjectHook(projectId: string, hookId: string): Promise<void>;
 
+  listOpen(
+    projectId: string,
+    page: number,
+  ): Promise<import('@mergewise/shared').OpenMrDto[]>;
   getMergeRequest(mr: MrRef): Promise<MergeRequest>;
   listChanges(mr: MrRef): Promise<FileChange[]>;
   listCommits(mr: MrRef): Promise<Commit[]>;
