@@ -38,6 +38,16 @@ Open a project under **Projects**. Viewers can read the settings; maintainers an
 
 A run that hits a limit is marked failed and posts nothing.
 
+### Compact reviews at (tokens)
+
+**Max tokens** counts input and output across all turns, including repeated history. Set **Compact reviews at (tokens)** separately to trim older file, diff and search results in merge request reviews. The default of 0 disables compaction. For a 128,000-token context window, try 96,000 to leave room for replies and estimation error.
+
+Mergewise estimates the next request from provider usage and new tool results. When the estimate reaches the threshold, it trims older reads toward 65% of that threshold. The review model summarizes the removed evidence into notes on inspected files, confirmed and suspected issues, dependencies and remaining checks. These notes stay in the encrypted checkpoint when a run pauses.
+
+A summary uses an extra model turn and counts toward the run's token and time limits. Mergewise falls back to trimming alone for small savings, insufficient budget, oversized summary requests or a failed summary call.
+
+The model keeps the original requests, recent results and reported findings. It can repeat a read for exact evidence. The full trace stays available. This threshold is approximate. A single large batch of results or a long initial prompt can still exceed the window.
+
 ## Prompts and skills
 
 Each project can add to or replace the global prompts (**Prompts** tab) and change which skills it uses (**Skills** tab). See [Prompts](/configuration/prompts) and [Skill packs](/plugins/skill-packs).
