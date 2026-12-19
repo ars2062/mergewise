@@ -10,6 +10,7 @@ export class ApiError extends Error {
 type RequestOptions = {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
+  signal?: AbortSignal;
 };
 
 /**
@@ -20,6 +21,7 @@ export const api = async <T>(path: string, options: RequestOptions = {}) => {
   const { method = 'GET', body } = options;
   const response = await fetch(`/api${path}`, {
     method,
+    signal: options.signal,
     credentials: 'same-origin',
     headers: {
       'X-Requested-With': 'mergewise',

@@ -1,7 +1,10 @@
 import {
+  ActionIcon,
+  Autocomplete,
   Button,
   Divider,
   Group,
+  Loader,
   NumberInput,
   PasswordInput,
   Select,
@@ -18,11 +21,13 @@ import {
   isSubscriptionProvider,
   type SubscriptionDraftDto,
 } from '@mergewise/shared';
+import { IconRefresh } from '@tabler/icons-react';
 import { useState } from 'react';
 
 import {
   useCreateAiProviderMutation,
   useDiscardSubscriptionDraftMutation,
+  useDiscoverModelsQuery,
   useUpdateAiProviderMutation,
 } from '../../api';
 import { SubscriptionConnection } from '../subscription-connection';
@@ -104,6 +109,12 @@ export const AiProviderForm = (props: AiProviderFormProps) => {
     initialValues: toValues(provider),
     validate: (values) => {
       const body = bodyFor(values);
+      if (
+        body.apiKey === undefined &&
+        provider?.hasApiKey &&
+        (values.baseUrl.trim() || null) !== provider.baseUrl
+      )
+        return { apiKey: 'Re-enter the API key for the new base URL.' };
       const apiKey =
         body.apiKey === undefined &&
         provider?.kind === body.kind &&
@@ -125,6 +136,12 @@ export const AiProviderForm = (props: AiProviderFormProps) => {
       : 'anthropic-subscription';
   const info =
     AI_PROVIDER_KIND_INFO[isOAuth ? subscriptionKind : form.values.kind];
+  const discovery = useDiscoverModelsQuery({
+    kind: isOAuth ? subscriptionKind : form.values.kind,
+    baseUrl: form.values.baseUrl,
+    apiKey: form.values.apiKey,
+    provider,
+  });
   const isSaving = createProvider.isPending || updateProvider.isPending;
 
   const submit = async (values: Values) => {
@@ -134,12 +151,17 @@ export const AiProviderForm = (props: AiProviderFormProps) => {
       : await createProvider.mutateAsync(body);
     onSaved(saved);
   };
+  // Never send a key entered for one endpoint to another during discovery.
+  const changeBaseUrl = (baseUrl: string) => {
+    form.setFieldValue('baseUrl', baseUrl);
+    if (form.values.apiKey) form.setFieldValue('apiKey', '');
+  };
   const changeKind = (value: string | null) => {
     if (!value) return;
     if (draft) discardDraft.mutate(draft.id);
     setDraft(undefined);
     setMethod('api');
-    form.setFieldValue('kind', value as AiProviderKind);
+    form.setValues({ kind: value as AiProviderKind, baseUrl: '', apiKey: '' });
   };
   const connected = (
     result: { provider: AiProviderDto } | { draft: SubscriptionDraftDto },
@@ -207,11 +229,6 @@ export const AiProviderForm = (props: AiProviderFormProps) => {
           data-autofocus
           {...form.getInputProps('name')}
         />
-        <TextInput
-          label={info.modelLabel}
-          placeholder={info.modelPlaceholder}
-          {...form.getInputProps('model')}
-        />
         {isOAuth && (
           <Text size="sm" c="dimmed">
             Reviews use your subscription quota. API billing is never used as a
@@ -223,6 +240,7 @@ export const AiProviderForm = (props: AiProviderFormProps) => {
             label="Base URL"
             placeholder={info.baseUrlPlaceholder}
             {...form.getInputProps('baseUrl')}
+            onChange={(event) => changeBaseUrl(event.currentTarget.value)}
           />
         )}
         {form.values.kind === 'bedrock' && (
@@ -233,39 +251,62 @@ export const AiProviderForm = (props: AiProviderFormProps) => {
           />
         )}
         {!isOAuth && (
-          <>
-            <PasswordInput
-              label="API key"
-              placeholder={
-                provider?.hasApiKey ? 'Leave empty to keep the current key' : ''
-              }
-              description={
-                canOAuth
-                  ? 'Stored encrypted. API usage is billed separately from subscriptions.'
-                  : 'Stored encrypted. Never shown again after saving.'
-              }
-              autoComplete="off"
-              {...form.getInputProps('apiKey')}
+          <PasswordInput
+            label="API key"
+            placeholder={
+              provider?.hasApiKey ? 'Leave empty to keep the current key' : ''
+            }
+            description={
+              canOAuth
+                ? 'Stored encrypted. API usage is billed separately from subscriptions.'
+                : 'Stored encrypted. Never shown again after saving.'
+            }
+            autoComplete="off"
+            {...form.getInputProps('apiKey')}
+          />
+        )}
+        <Autocomplete
+          label={info.modelLabel}
+          placeholder={info.modelPlaceholder}
+          data={discovery.models}
+          limit={100}
+          description={discovery.message}
+          rightSectionPointerEvents="auto"
+          rightSection={
+            discovery.isLoading ? (
+              <Loader size="xs" />
+            ) : discovery.canRefresh ? (
+              <ActionIcon
+                type="button"
+                aria-label="Refresh models"
+                variant="subtle"
+                onClick={discovery.refresh}
+              >
+                <IconRefresh size={16} />
+              </ActionIcon>
+            ) : undefined
+          }
+          {...form.getInputProps('model')}
+        />
+        {!isOAuth && (
+          <Group grow align="flex-start">
+            <NumberInput
+              label="Input price"
+              description="USD per million tokens"
+              min={0}
+              decimalScale={4}
+              placeholder="Unknown"
+              {...form.getInputProps('inputPricePerMillion')}
             />
-            <Group grow align="flex-start">
-              <NumberInput
-                label="Input price"
-                description="USD per million tokens"
-                min={0}
-                decimalScale={4}
-                placeholder="Unknown"
-                {...form.getInputProps('inputPricePerMillion')}
-              />
-              <NumberInput
-                label="Output price"
-                description="USD per million tokens"
-                min={0}
-                decimalScale={4}
-                placeholder="Unknown"
-                {...form.getInputProps('outputPricePerMillion')}
-              />
-            </Group>
-          </>
+            <NumberInput
+              label="Output price"
+              description="USD per million tokens"
+              min={0}
+              decimalScale={4}
+              placeholder="Unknown"
+              {...form.getInputProps('outputPricePerMillion')}
+            />
+          </Group>
         )}
         {draft && isOAuth && (
           <Text size="xs" c="dimmed">
