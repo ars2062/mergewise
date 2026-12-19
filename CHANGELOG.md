@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.4.1](https://github.com/ars2062/mergewise/compare/@mergewise/server@0.4.0...@mergewise/server@0.4.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **server:** accept explicit commands from the connection account ([695a9bb](https://github.com/ars2062/mergewise/commit/695a9bb469026d40331587d901b886cb35832828))
+* **server:** honor explicit commands and complete autofill output ([1e297ce](https://github.com/ars2062/mergewise/commit/1e297ce4ab8101b820617f64bea988abc98f61e8))
+* **server:** reserve the final autofill step for output ([67815b6](https://github.com/ars2062/mergewise/commit/67815b6102d586b9530e0ba9a3568589c1c791f5))
+
 ## [0.4.0](https://github.com/ars2062/mergewise/compare/@mergewise/server@0.3.0...@mergewise/server@0.4.0) (2026-12-19)
 
 
