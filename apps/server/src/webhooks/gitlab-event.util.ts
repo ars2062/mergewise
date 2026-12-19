@@ -5,7 +5,7 @@ import type { JobRequest, ReviewJob } from '../jobs/job.type.js';
 
 export type GitlabEventContext = {
   projectId: string;
-  /** The connection's bot user; its own events never trigger jobs. */
+  /** The connection's bot user; only explicit note commands can trigger its jobs. */
   botUserId: string | null;
   config: ProjectConfig;
 };
@@ -110,7 +110,6 @@ const decideNote = (
   if (
     note.noteable_type !== 'MergeRequest' ||
     note.system ||
-    isBot(event.user.id, context) ||
     event.merge_request?.state !== 'opened'
   ) {
     return [];
@@ -155,6 +154,8 @@ const decideNote = (
         return [];
     }
   }
+
+  if (isBot(event.user.id, context)) return [];
 
   if (note.discussion_id && note.type && THREAD_NOTE_TYPES.has(note.type)) {
     return [
