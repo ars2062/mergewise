@@ -108,3 +108,7 @@ Wrap routes in `<RequireAuth />` (signed in) or `<RequireAuth role="admin" />` i
 ## Project memory
 
 The project's Memory tab uses shared memory schemas and the reusable `MemoryEditor`. Viewers read; maintainers mutate. Send the entry revision with edits and lifecycle actions so concurrent changes return a conflict. The inbox's optional dismissed-findings view offers **Save as memory** with an empty lesson form; do not copy a rejected finding into trusted knowledge automatically.
+
+### Run controls
+
+The project Merge requests tab links to the latest run. Keep role checks in sync with server routes. Show the original and proposed text before applying manual autofill.

@@ -126,3 +126,7 @@ pnpm dev                     # tsx watch, loads ../../.env
 - Maintainers manage lifecycle through the memory service. Entry mutations lock the row and check its revision; immutable snapshots and audit records are saved in the same transaction. Pending edits do not approve entries. Deleting a project cascades its entries and revisions.
 - Memory storage failures stop the job visibly, including failures caught as tool errors by the AI SDK. Tools must notify the job through `onFailure` so a subsequent model response cannot hide the failure.
 - Semantic retrieval requires project memory, explicit `semanticEnabled`, configured embeddings and pgvector. Code additionally requires `indexCode`. The scheduled knowledge worker scopes writes by project and generation. Check the current MR head before returning repository excerpts. Provider failures fall back to text search.
+
+### Run controls
+
+Pass mutable tool state to the job run's agent wrapper. It stores encrypted conversation and tool checkpoints with trace rows and cumulative usage. Never expose a checkpoint in a DTO. Manual jobs and resumes use a queued Review ID and transactional pg-boss send. Only admins may increase per-run limits. Manual autofill produces a preview and requires a separate checked apply.
