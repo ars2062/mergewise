@@ -80,6 +80,8 @@ pnpm dev                     # tsx watch, loads ../../.env
 
 ## Agent and reviews
 
+- Review coverage lives in `RunProgress.coverage` for the current base and head. Record successful reads only after each model step. Only `complete_review_task` can mark a group reviewed, after checking every changed path against earlier evidence. Keep findings separate from coverage. A file read cannot prove removed lines were reviewed.
+
 - `runAgent` (`src/agent/agent.service.ts`) is the only tool loop. It enforces the step, token and time budgets from the project config and reports every tool call, which jobs store as `ReviewStep` rows (the trace).
 - Review compaction runs in `prepareStep` and stores the resulting history in the encrypted checkpoint. Count summary calls against the remaining run budget and treat generated notes as untrusted. Keep tool calls paired with results, preserve the newest batch except during manual context overflow recovery and leave trace records and cumulative budgets intact.
 - Tools live in `src/agent/tools/*.tool.ts` as factories over a context object (`createMrReadTools`, `createReviewReportTools`). Read tools are shared by every job; tool names must match the default prompts.

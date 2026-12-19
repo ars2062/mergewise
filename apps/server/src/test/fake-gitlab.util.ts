@@ -11,6 +11,7 @@ export type FakeGitlabOptions = {
   /** Head SHAs returned by successive MR reads; the last one repeats. */
   heads?: string[];
   diff?: string;
+  extraDiffs?: { path: string; diff: string }[];
   files?: Record<string, string>;
   isDraft?: boolean;
   labels?: string[];
@@ -107,6 +108,14 @@ export const stubFakeGitlab = (options: FakeGitlabOptions = {}) => {
           renamed_file: false,
           diff: options.diff ?? FAKE_DIFF,
         },
+        ...(options.extraDiffs ?? []).map(({ path, diff }) => ({
+          old_path: path,
+          new_path: path,
+          new_file: true,
+          deleted_file: false,
+          renamed_file: false,
+          diff,
+        })),
       ]);
     }
     if (route === `GET ${MR}/commits`) {

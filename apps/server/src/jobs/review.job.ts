@@ -8,6 +8,7 @@ import {
   MEMORY_GUIDANCE,
 } from '../agent/tools/memory.tool.js';
 import { createMrReadTools } from '../agent/tools/mr-read.tool.js';
+import { createReviewCoverage } from '../agent/tools/review-coverage.tool.js';
 import {
   createReviewReportTools,
   type ReviewReport,
@@ -152,6 +153,19 @@ export const runReviewJob = async (deps: JobDeps, job: ReviewJob) => {
   }
 
   try {
+    const savedCoverage = review.progress?.coverage;
+    if (
+      review.headSha !== headSha ||
+      (savedCoverage &&
+        (savedCoverage.headSha !== headSha ||
+          savedCoverage.baseSha !== mr.diffRefs.baseSha))
+    ) {
+      await finish({
+        status: 'superseded',
+        error: 'The review revision changed. Start a fresh review.',
+      });
+      return;
+    }
     const botUsername = project.scmConnection.botUsername;
     const [changes, commits, changedSince, system, known, discussions] =
       await Promise.all([
@@ -174,6 +188,7 @@ export const runReviewJob = async (deps: JobDeps, job: ReviewJob) => {
     }
     const fragments = (await plugins?.promptFragments()) ?? '';
     const snapshot = { diffRefs: mr.diffRefs, changes };
+    const coverage = createReviewCoverage(snapshot, savedCoverage);
     const report: ReviewReport = { findings: [], summary: null };
     const openThreads =
       changedSince && botUsername
@@ -234,6 +249,7 @@ export const runReviewJob = async (deps: JobDeps, job: ReviewJob) => {
               })
             : {}),
           ...(await plugins?.tools()),
+          complete_review_task: coverage.complete,
           ...(openThreads.length > 0 &&
             createResolveFixedThreadTool({
               openThreadIds: new Set(openThreads.map((thread) => thread.id)),
@@ -248,6 +264,7 @@ export const runReviewJob = async (deps: JobDeps, job: ReviewJob) => {
         },
         stopTools: STOP_TOOLS,
         onStep: recordSteps,
+        recordCoverage: coverage.record,
       },
       { report, fixed, proposals },
     );

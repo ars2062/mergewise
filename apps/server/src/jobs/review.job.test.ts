@@ -34,6 +34,15 @@ vi.mock('../ai/ai-provider.service.js', async (importOriginal) => ({
 
 const BUG = 'bug: a / 0 is Infinity, not an error. check the divisor first.';
 
+const completeGroup = (...files: string[]) => ({
+  tool: 'complete_review_task',
+  input: {
+    files,
+    checks: ['correctness'],
+    summary: 'Checked arithmetic and test coverage.',
+  },
+});
+
 /** The model reads the diff, makes one good finding and two the guardrails refuse, then finishes. */
 const standardScript = () =>
   scriptedModel([
@@ -136,6 +145,114 @@ describe('review job', () => {
       project = saved;
     });
 
+  it('validates a whole group against earlier reads and records completion once without findings', async () => {
+    await useMode('approval');
+    const source = 'src/a.ts';
+    const test = 'src/a.test.ts';
+    const gitlab = stubFakeGitlab({
+      files: {
+        [source]:
+          'import x from "x";\nconst a = 2;\nconst b = a / 0;\nexport { a };',
+        [test]: 'first\nsecond\nthird',
+      },
+      extraDiffs: [
+        { path: test, diff: '@@ -0,0 +1,3 @@\n+first\n+second\n+third' },
+      ],
+    });
+    const complete = completeGroup(source, test);
+    const read = (path: string, startLine: number, endLine: number) => ({
+      tool: 'read_file',
+      input: { path, startLine, endLine },
+    });
+    model.current = scriptedModel([
+      [read(source, 1, 4), read(test, 2, 20)],
+      [complete, { tool: 'get_file_diff', input: { path: source } }],
+      [complete, read(test, 1, 2)],
+      [
+        {
+          ...complete,
+          input: {
+            ...complete.input,
+            remainingQuestions: ['What is the expected result?'],
+          },
+        },
+      ],
+      [completeGroup(source, 'unknown.ts')],
+      [complete],
+      [completeGroup(test, source)],
+      [{ tool: 'finish_review', input: { summary: 'Done' } }],
+    ]);
+    await run();
+    const review = (await latestReview())!;
+    expect(review.status).toBe('completed');
+    expect(review.progress?.coverage).toMatchObject({
+      headSha: 'head1',
+      baseSha: 'base',
+      groups: [{ files: [source, test], stepNumber: 6 }],
+    });
+    expect(review.progress?.coverage?.inspections).toEqual(
+      expect.arrayContaining([
+        {
+          path: source,
+          diffRead: true,
+          ranges: [{ start: 1, end: 4 }],
+          totalLines: 4,
+        },
+        {
+          path: test,
+          diffRead: false,
+          ranges: [{ start: 1, end: 3 }],
+          totalLines: 3,
+        },
+      ]),
+    );
+    const attempts = await dataSource.getRepository(ReviewStep).find({
+      where: { reviewId: review.id, toolName: complete.tool },
+      order: { position: 'ASC' },
+    });
+    expect(attempts.map((step) => step.isError)).toEqual([
+      true,
+      true,
+      true,
+      true,
+      false,
+      true,
+    ]);
+    expect(attempts[0].output).toMatchObject({ missing: [source, test] });
+    expect(attempts[1].output).toMatchObject({ missing: [test] });
+    expect(attempts[3].output).toMatchObject({ missing: ['unknown.ts'] });
+    expect(
+      await dataSource.getRepository(Finding).countBy({ reviewId: review.id }),
+    ).toBe(0);
+    expect(gitlab.writes()).toHaveLength(0);
+  });
+
+  it('supersedes a resumed review before using evidence from another revision', async () => {
+    await useMode('approval', { maxSteps: 5 });
+    const gitlab = stubFakeGitlab({ heads: ['head1', 'head2'] });
+    model.current = scriptedModel(
+      Array.from({ length: 5 }, () => [
+        { tool: 'get_file_diff', input: { path: 'src/a.ts' } },
+      ]),
+    );
+    await run();
+    const review = (await latestReview())!;
+    expect(review.status).toBe('exhausted');
+    expect(review.progress?.coverage?.headSha).toBe('head1');
+    const resumed = scriptedModel([[completeGroup('src/a.ts')]]);
+    model.current = resumed;
+    await dataSource
+      .getRepository(Review)
+      .update(review.id, { status: 'running' });
+    await run({ runId: review.id });
+    expect(await latestReview()).toMatchObject({
+      status: 'superseded',
+      checkpoint: null,
+    });
+    expect(resumed.doGenerateCalls).toHaveLength(0);
+    expect(gitlab.writes()).toHaveLength(0);
+  });
+
   it('exhausts the token budget on overlapping reads before reporting', async () => {
     await useMode('publish', {
       maxTotalTokens: 60000,
@@ -209,6 +326,10 @@ describe('review job', () => {
     }
     expect(seen.size).toBe(93);
     expect(repeated).toBe(1368);
+    expect(review.progress?.coverage).toMatchObject({
+      inspections: [{ path, ranges: [{ start: 1, end: 93 }] }],
+      groups: [],
+    });
     expect(usage).toHaveLength(34);
     expect(usage.slice(0, -1).reduce((sum, tokens) => sum + tokens, 0)).toBe(
       56760,
@@ -355,12 +476,18 @@ describe('review job', () => {
     'continues a saved review without replaying steps (compact=%s)',
     async (compact) => {
       await useMode('draft', { maxSteps: 5 });
-      const gitlab = stubFakeGitlab();
-      model.current = scriptedModel(
-        Array.from({ length: 5 }, () => [
-          { tool: 'get_file_diff', input: { path: 'src/a.ts' } },
-        ]),
-      );
+      const gitlab = stubFakeGitlab({
+        extraDiffs: [
+          { path: 'src/b.ts', diff: '@@ -0,0 +1 @@\n+export const b = 1;' },
+        ],
+      });
+      model.current = scriptedModel([
+        [{ tool: 'get_mr_overview', input: {} }],
+        [{ tool: 'list_changed_files', input: {} }],
+        [{ tool: 'get_file_diff', input: { path: 'src/a.ts' } }],
+        [completeGroup('src/a.ts')],
+        [{ tool: 'get_file_diff', input: { path: 'src/b.ts' } }],
+      ]);
       await run();
       const r = (await latestReview())!;
       expect(r).toMatchObject({
@@ -388,18 +515,33 @@ describe('review job', () => {
         .getRepository(Review)
         .update(r.id, { status: 'running' });
       model.current = scriptedModel([
+        [completeGroup('src/a.ts')],
+        [completeGroup('src/b.ts')],
         [{ tool: 'finish_review', input: { summary: 'Done' } }],
       ]);
       await run({ runId: r.id });
       expect(await latestReview()).toMatchObject({
         id: r.id,
         status: 'completed',
-        inputTokens: 600,
+        inputTokens: 800,
+        progress: {
+          coverage: {
+            groups: [
+              { files: ['src/a.ts'], stepNumber: 4 },
+              { files: ['src/b.ts'], stepNumber: 7 },
+            ],
+          },
+        },
         checkpoint: null,
       });
       expect(
         await dataSource.getRepository(ReviewStep).countBy({ reviewId: r.id }),
-      ).toBe(6);
+      ).toBe(8);
+      expect(
+        await dataSource
+          .getRepository(ReviewStep)
+          .findOneBy({ reviewId: r.id, stepNumber: 6 }),
+      ).toMatchObject({ toolName: 'complete_review_task', isError: true });
     },
   );
   it('posts draft notes in draft mode and keeps the guardrails in the trace', async () => {

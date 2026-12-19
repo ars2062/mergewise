@@ -2,6 +2,7 @@ import {
   isSubscriptionProvider,
   type ProjectConfig,
   projectConfigSchema,
+  type ReviewCoverage,
 } from '@mergewise/shared';
 import type { FastifyBaseLogger } from 'fastify';
 import type { DataSource, EntityManager } from 'typeorm';
@@ -125,7 +126,9 @@ export const startJobRun = async (
     throw new Error(error);
   };
   const agent = async (
-    options: RunAgentOptions,
+    options: RunAgentOptions & {
+      recordCoverage?: (records: AgentStepRecord[]) => ReviewCoverage;
+    },
     state: Record<string, object>,
     phase = 'main',
     last = true,
@@ -157,6 +160,8 @@ export const startJobRun = async (
       records: AgentStepRecord[] = [],
     ) => {
       if (snap) cp.snap = snap;
+      if (options.recordCoverage)
+        progress.coverage = options.recordCoverage(records);
       if (snap?.compaction) progress.lastCompaction = snap.compaction;
       run.checkpoint = JSON.stringify(cp);
       run.inputTokens = input + usage.inputTokens;
