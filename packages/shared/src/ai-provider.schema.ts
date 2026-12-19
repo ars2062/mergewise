@@ -175,3 +175,24 @@ export const aiProviderFamily = (kind: AiProviderKind): AiProviderKind =>
     : kind === 'anthropic-subscription'
       ? 'anthropic'
       : kind;
+
+export const modelDiscoveryKindSchema = aiProviderKindSchema.extract([
+  'openai',
+  'openai-compatible',
+  'anthropic',
+  'google',
+]);
+
+export const discoverModelsBodySchema = z
+  .object({
+    kind: modelDiscoveryKindSchema,
+    providerId: z.uuid().optional(),
+    baseUrl: nullableUrlSchema,
+    apiKey: nullableTextSchema,
+  })
+  .refine(({ kind, baseUrl }) => kind !== 'openai-compatible' || !!baseUrl)
+  .refine(({ kind, baseUrl }) => kind !== 'google' || !baseUrl)
+  .refine(({ baseUrl }) => !baseUrl || /^https?:\/\//i.test(baseUrl));
+
+export type DiscoverModelsBody = z.infer<typeof discoverModelsBodySchema>;
+export type DiscoverModelsDto = { models: string[] };

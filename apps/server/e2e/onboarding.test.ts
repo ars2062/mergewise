@@ -16,6 +16,16 @@ test('admin onboarding, project connection, and review history', async ({
     await page.getByLabel('Email', { exact: true }).fill(email);
     await page.getByLabel('Password', { exact: true }).fill(password);
     await page.getByRole('button', { name: 'Create admin' }).click();
+    await page.route('**/api/ai-providers/models', (route) =>
+      route.fulfill({ status: 502, json: { message: 'unavailable' } }),
+    );
+    await page
+      .getByLabel('Base URL', { exact: true })
+      .fill('http://127.0.0.1:3101/v1');
+    await expect(page.getByText(/Could not load models/)).toBeVisible();
+    await page
+      .getByRole('combobox', { name: 'Model', exact: true })
+      .fill('manual-model');
     for (let step = 0; step < 3; step++) {
       await page.getByRole('button', { name: 'Skip for now' }).click();
     }

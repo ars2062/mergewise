@@ -1,5 +1,13 @@
 import { MockLanguageModelV4 } from 'ai/test';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 
 import { dataSource } from '../db/data-source.js';
 import { createTestApp, type TestApp } from '../test/app.util.js';
@@ -71,6 +79,146 @@ describe('/api/ai-providers', () => {
     );
     expect(row.apiKey).toMatch(/^v1\./);
     expect(row.apiKey).not.toContain('sk-litellm-secret');
+  });
+
+  describe('model discovery', () => {
+    const url = '/api/ai-providers/models';
+    const list = (payload: Record<string, unknown>) =>
+      t.inject({ method: 'POST', url, payload });
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it('only uses stored credentials for the saved kind and URL', async () => {
+      const fetch = vi
+        .fn()
+        .mockResolvedValue(
+          Response.json({ data: [{ id: 'z' }, { id: 'a/b' }, { id: 'z' }] }),
+        );
+      vi.stubGlobal('fetch', fetch);
+      const body = {
+        providerId: id,
+        kind: LITELLM.kind,
+        baseUrl: LITELLM.baseUrl,
+      };
+      expect(
+        (await t.inject({ method: 'POST', url, payload: body, cookie: '' }))
+          .statusCode,
+      ).toBe(401);
+      expect(
+        (await list({ ...body, baseUrl: 'https://example.org/v1' })).statusCode,
+      ).toBe(400);
+      expect((await list({ ...body, kind: 'openai' })).statusCode).toBe(400);
+      expect(
+        (
+          await t.inject({
+            method: 'PATCH',
+            url: '/api/ai-providers/' + id,
+            payload: { baseUrl: 'https://example.org/v1' },
+          })
+        ).statusCode,
+      ).toBe(400);
+      expect(fetch).not.toHaveBeenCalled();
+      expect((await list(body)).json()).toEqual({ models: ['a/b', 'z'] });
+      expect(fetch).toHaveBeenCalledWith(
+        LITELLM.baseUrl + '/models',
+        expect.objectContaining({
+          redirect: 'error',
+          headers: { Authorization: 'Bearer ' + LITELLM.apiKey },
+        }),
+      );
+    });
+
+    it('supports keyless gateways and unsaved OpenAI keys', async () => {
+      const fetch = vi
+        .fn()
+        .mockResolvedValueOnce(Response.json({ data: [] }))
+        .mockResolvedValueOnce(Response.json({ data: [{ id: 'chat' }] }));
+      vi.stubGlobal('fetch', fetch);
+      expect(
+        (await list({ kind: LITELLM.kind, baseUrl: LITELLM.baseUrl })).json(),
+      ).toEqual({ models: [] });
+      expect(fetch.mock.calls[0][1].headers).toEqual({});
+      expect((await list({ kind: 'openai', apiKey: 'key' })).json()).toEqual({
+        models: ['chat'],
+      });
+      expect(fetch).toHaveBeenCalledWith(
+        'https://api.openai.com/v1/models',
+        expect.objectContaining({ headers: { Authorization: 'Bearer key' } }),
+      );
+    });
+
+    it('paginates Anthropic model IDs', async () => {
+      const fetch = vi
+        .fn()
+        .mockResolvedValueOnce(
+          Response.json({
+            data: [{ id: 'first' }],
+            has_more: true,
+            last_id: 'first',
+          }),
+        )
+        .mockResolvedValueOnce(Response.json({ data: [{ id: 'second' }] }));
+      vi.stubGlobal('fetch', fetch);
+      expect((await list({ kind: 'anthropic', apiKey: 'key' })).json()).toEqual(
+        { models: ['first', 'second'] },
+      );
+      expect(fetch).toHaveBeenLastCalledWith(
+        'https://api.anthropic.com/v1/models?after_id=first',
+        expect.objectContaining({
+          headers: { 'x-api-key': 'key', 'anthropic-version': '2023-06-01' },
+        }),
+      );
+    });
+
+    it('filters Gemini models across pages', async () => {
+      const fetch = vi
+        .fn()
+        .mockResolvedValueOnce(
+          Response.json({
+            models: [
+              {
+                name: 'models/embed',
+                supportedGenerationMethods: ['embedContent'],
+              },
+            ],
+            nextPageToken: 'next',
+          }),
+        )
+        .mockResolvedValueOnce(
+          Response.json({
+            models: [
+              {
+                name: 'models/chat',
+                supportedGenerationMethods: ['generateContent'],
+              },
+            ],
+          }),
+        );
+      vi.stubGlobal('fetch', fetch);
+      expect((await list({ kind: 'google', apiKey: 'key' })).json()).toEqual({
+        models: ['chat'],
+      });
+      expect(fetch).toHaveBeenLastCalledWith(
+        'https://generativelanguage.googleapis.com/v1beta/models?pageToken=next',
+        expect.objectContaining({ headers: { 'x-goog-api-key': 'key' } }),
+      );
+    });
+
+    it('sanitizes authentication failures and timeouts', async () => {
+      vi.stubGlobal(
+        'fetch',
+        vi
+          .fn()
+          .mockResolvedValueOnce(new Response('secret', { status: 401 }))
+          .mockRejectedValueOnce(new DOMException('secret', 'TimeoutError')),
+      );
+      for (let i = 0; i < 2; i++) {
+        const response = await list({ kind: 'openai', apiKey: 'secret' });
+        expect(response.statusCode).toBe(502);
+        expect(response.body).not.toContain('secret');
+      }
+    });
   });
 
   it('rejects a duplicate name', async () => {
