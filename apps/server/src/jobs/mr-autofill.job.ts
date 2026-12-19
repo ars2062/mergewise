@@ -1,6 +1,5 @@
 import type { PromptKind } from '@mergewise/shared';
 
-import { runAgent } from '../agent/agent.service.js';
 import {
   type AutofillResult,
   createAutofillTools,
@@ -36,7 +35,9 @@ const FIELDS = {
  */
 export const runMrAutofillJob = async (deps: JobDeps, job: MrAutofillJob) => {
   const { dataSource, queue, logger } = deps;
-  const context = await loadJobContext(dataSource, job.projectId, job.mrIid);
+  const context =
+    deps.context ??
+    (await loadJobContext(dataSource, job.projectId, job.mrIid));
   if (!context) return;
   const { project, config, scm, mrRef, mr } = context;
   const enqueueReview = () =>
@@ -54,14 +55,21 @@ export const runMrAutofillJob = async (deps: JobDeps, job: MrAutofillJob) => {
       : Promise.resolve();
 
   const fields = job.fields.filter(
-    (field) => field !== 'title' || mr.title.includes(config.titleMarker),
+    (field) =>
+      job.preview || field !== 'title' || mr.title.includes(config.titleMarker),
   );
   if (fields.length === 0 || !project.aiProvider) {
     await enqueueReview();
     return;
   }
 
-  const { recordSteps, finish } = await startJobRun(dataSource, context, {
+  const {
+    deliver,
+    agent: execute,
+    isStopped,
+    recordSteps,
+    finish,
+  } = await startJobRun(dataSource, context, job, {
     jobType: 'mrAutofill',
   });
   const usage = { inputTokens: 0, outputTokens: 0 };
@@ -81,20 +89,25 @@ export const runMrAutofillJob = async (deps: JobDeps, job: MrAutofillJob) => {
     for (const field of fields) {
       const { kind, stopTool } = FIELDS[field];
       const system = await renderPrompt({ ...context, dataSource, kind });
-      const run = await runAgent({
-        model: createLanguageModel(project.aiProvider),
-        system: system.prompt,
-        prompt: `Write the ${field} of merge request !${job.mrIid}.`,
-        tools: { ...readTools, [stopTool]: autofillTools[stopTool] },
-        budget: {
-          maxSteps: Math.min(config.maxSteps, MAX_AUTOFILL_STEPS),
-          maxTotalTokens: config.maxTotalTokens,
-          timeoutMs: config.timeoutMinutes * 60_000,
+      const run = await execute(
+        {
+          model: createLanguageModel(project.aiProvider),
+          system: system.prompt,
+          prompt: `Write the ${field} of merge request !${job.mrIid}.`,
+          tools: { ...readTools, [stopTool]: autofillTools[stopTool] },
+          budget: {
+            maxSteps: Math.min(config.maxSteps, MAX_AUTOFILL_STEPS),
+            maxTotalTokens: config.maxTotalTokens,
+            timeoutMs: config.timeoutMinutes * 60_000,
+          },
+          stopTools: [stopTool],
+          requireStopTool: true,
+          onStep: recordSteps,
         },
-        stopTools: [stopTool],
-        requireStopTool: true,
-        onStep: recordSteps,
-      });
+        { result },
+        field,
+        field === fields.at(-1),
+      );
       usage.inputTokens += run.usage.inputTokens;
       usage.outputTokens += run.usage.outputTokens;
       if (!result[field]) {
@@ -130,14 +143,36 @@ export const runMrAutofillJob = async (deps: JobDeps, job: MrAutofillJob) => {
       }
     }
 
+    if (job.preview) {
+      const field = fields[0];
+      if (field === 'title' && !mr.title.includes(config.titleMarker))
+        update.title = fillTitle(
+          (mr.isDraft ? 'Draft: ' : '') + config.titleMarker,
+          config.titleMarker,
+          result.title!,
+        );
+      const value = update[field];
+      if (!value)
+        throw new Error(
+          'The generated block was edited by hand. Add the description marker to regenerate.',
+        );
+      await finish({
+        status: 'completed',
+        summary: 'Preview ready',
+        preview: { field, original: mr[field], value },
+      });
+      return;
+    }
     if (!config.dryRun) {
       if (Object.keys(update).length > 0) {
-        await scm.updateMergeRequest(mrRef, update);
+        await deliver('update', () => scm.updateMergeRequest(mrRef, update));
       }
       if (isEditedByHand) {
-        await scm.createNote(
-          mrRef,
-          `the generated part of the description was edited by hand, so I left it. put ${config.descriptionMarker} where you want a new one.`,
+        await deliver('note', () =>
+          scm.createNote(
+            mrRef,
+            `the generated part of the description was edited by hand, so I left it. put ${config.descriptionMarker} where you want a new one.`,
+          ),
         );
       }
     }
@@ -154,6 +189,7 @@ export const runMrAutofillJob = async (deps: JobDeps, job: MrAutofillJob) => {
       ...usage,
     });
   } catch (error) {
+    if (isStopped()) return;
     logger.error({ error, mrIid: job.mrIid }, 'autofill failed');
     await finish({ status: 'failed', error: describeError(error), ...usage });
   }

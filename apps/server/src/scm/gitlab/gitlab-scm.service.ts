@@ -242,6 +242,26 @@ export class GitlabScm implements ScmProvider {
     });
   }
 
+  async listOpen(id: string, page: number) {
+    const rows = await this.request<GitlabMergeRequest[]>(
+      this.project(id) + '/merge_requests',
+      {
+        query: {
+          state: 'opened',
+          scope: 'all',
+          page,
+          per_page: 25,
+          order_by: 'updated_at',
+        },
+      },
+    );
+    return rows.map((m) => ({
+      iid: m.iid,
+      title: m.title,
+      isDraft: m.draft,
+      webUrl: m.web_url,
+    }));
+  }
   async getMergeRequest(mr: MrRef): Promise<MergeRequest> {
     const data = await this.request<GitlabMergeRequest>(this.mr(mr));
     if (!data.diff_refs) {

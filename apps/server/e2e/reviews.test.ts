@@ -129,3 +129,28 @@ test('review details show findings, thread outcomes, and refused agent calls', a
   ).toBeVisible();
   await expect(page.getByText(/Anchor is outside the diff/)).toBeVisible();
 });
+
+test('project MRs link to exhausted run controls', async ({ page, admin }) => {
+  const project = await createProject(admin);
+  const id = await seedReview(project.id, 'exhausted');
+  await query('UPDATE reviews SET progress=$1 WHERE id=$2', [
+    JSON.stringify({
+      maxTotalTokens: 10000,
+      maxSteps: 5,
+      timeoutMinutes: 10,
+      steps: 5,
+      elapsed: 1000,
+    }),
+    id,
+  ]);
+  await page.goto('/projects/' + project.id);
+  await page.getByRole('tab', { name: 'Merge requests' }).click();
+  await expect(page.getByText('!12 Open change')).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Generate title' }),
+  ).toBeDisabled();
+  await page.getByRole('link', { name: /Latest run/ }).click();
+  await expect(
+    page.getByRole('button', { name: 'Update limits and continue' }),
+  ).toBeVisible();
+});

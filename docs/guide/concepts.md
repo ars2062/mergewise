@@ -79,3 +79,11 @@ On a follow-up review, the bot also re-checks its own open threads on changed fi
 - `AGENTS.md` (or `CLAUDE.md`, `CONTRIBUTING.md`) and the list of docs in your convention folders (`docs/conventions` by default). It reads only the ones that apply to the changed paths.
 - All of this is read from the **target branch**, never from the MR itself, so a merge request can't rewrite the instructions its own review runs under.
 - Everything people wrote (descriptions, diffs, files, comments) reaches the model fenced off as untrusted data, with API keys, tokens and private keys masked.
+
+## Manual runs and budget recovery
+
+Open **Projects → your project → Merge requests** to see open GitLab MRs. Maintainers and admins can run a full review even on drafts, skipped MRs and previously reviewed commits. The project’s delivery settings still apply. **Generate title** and **Generate description** work without markers. Compare the preview with the original and choose **Apply** to update GitLab. Regenerate if the commit or field has changed. Dry runs cannot apply changes.
+
+Open the latest run to see tokens, steps and active time. **Pause after step** lets the current model step finish. **Resume** uses the last saved checkpoint, including after a server restart. Time spent paused does not count. Project pause blocks new runs and resumes.
+
+When a budget runs out, an admin can raise the total above usage and choose **Update limits and continue**. This changes only that run. Limits are 10 million tokens, 200 steps and 60 active minutes. If the MR head changed or the run predates checkpoints, start a fresh review. Check GitLab before retrying an interrupted delivery.

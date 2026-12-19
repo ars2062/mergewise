@@ -68,7 +68,10 @@ export const createReviewReportTools = (context: ReviewReportContext) => {
           if (problem) return { error: problem };
         }
         const fingerprint = findingFingerprint(anchor, tagged.tag, tagged.text);
-        if (knownFingerprints.has(fingerprint)) {
+        if (
+          knownFingerprints.has(fingerprint) ||
+          report.findings.some((f) => f.fingerprint === fingerprint)
+        ) {
           return { error: 'This point was already made on this MR. Skip it.' };
         }
         knownFingerprints.add(fingerprint);

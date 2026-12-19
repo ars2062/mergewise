@@ -80,7 +80,7 @@ export const buildApp = (options: AppOptions) => {
   app.register(promptsRoute, { dataSource });
   app.register(inboxRoute, { dataSource });
   app.register(pluginsRoute, { dataSource });
-  app.register(reviewsRoute, { dataSource });
+  app.register(reviewsRoute, { dataSource, queue });
   app.register(dashboardRoute, { dataSource });
   app.register(gitlabWebhookRoute, { dataSource, queue });
 

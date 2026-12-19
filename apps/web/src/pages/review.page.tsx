@@ -21,6 +21,7 @@ import {
   ThreadsList,
   TraceTimeline,
 } from '../components/pages/review';
+import { RunControls } from '../components/run-controls';
 import {
   JOB_TYPE_LABELS,
   RunStatusBadge,
@@ -84,6 +85,7 @@ export default function ReviewPage() {
           Open in GitLab <IconExternalLink size={12} />
         </Anchor>
       </Group>
+      <RunControls key={run.id} run={run} />
       {run.error && (
         <Alert color={run.status === 'failed' ? 'red' : 'gray'} title="Note">
           {run.error}

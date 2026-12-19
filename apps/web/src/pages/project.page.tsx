@@ -12,6 +12,7 @@ import {
   TriggerSettings,
 } from '../components/pages/project';
 import { PromptKindTabs } from '../components/prompt-kind-tabs';
+import { MergeRequests } from '../components/run-controls';
 
 export default function ProjectPage() {
   const { id = '' } = useParams();
@@ -35,12 +36,16 @@ export default function ProjectPage() {
       <Tabs defaultValue="general" keepMounted={false}>
         <Tabs.List mb="lg">
           <Tabs.Tab value="general">General</Tabs.Tab>
+          <Tabs.Tab value="mrs">Merge requests</Tabs.Tab>
           <Tabs.Tab value="triggers">Triggers</Tabs.Tab>
           <Tabs.Tab value="review">Review</Tabs.Tab>
           <Tabs.Tab value="prompts">Prompts</Tabs.Tab>
           <Tabs.Tab value="skills">Skills</Tabs.Tab>
           <Tabs.Tab value="memory">Memory</Tabs.Tab>
         </Tabs.List>
+        <Tabs.Panel value="mrs">
+          <MergeRequests project={project.data} />
+        </Tabs.Panel>
         <Tabs.Panel value="general">
           <GeneralSettings project={project.data} canEdit={canEdit} />
         </Tabs.Panel>

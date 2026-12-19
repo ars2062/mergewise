@@ -9,6 +9,7 @@ export const JOB_NAMES = [
 export type JobName = (typeof JOB_NAMES)[number];
 
 type MrJob = {
+  runId?: string;
   /** Our project id. */
   projectId: string;
   mrIid: number;
@@ -22,6 +23,7 @@ export type ReviewJob = MrJob & {
 };
 
 export type MrAutofillJob = MrJob & {
+  preview?: boolean;
   fields: ('title' | 'description')[];
   /** Review to enqueue after the autofill, so it sees the new description. */
   thenReview?: ReviewJob['mode'];

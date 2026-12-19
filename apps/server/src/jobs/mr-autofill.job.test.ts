@@ -54,6 +54,36 @@ describe('autofill and ask jobs', () => {
     await dataSource.destroy();
   });
 
+  it('previews a manual title without markers and applies it once', async () => {
+    const gitlab = stubFakeGitlab({ title: 'Original' });
+    model.current = scriptedModel([
+      [{ tool: 'set_mr_title', input: { title: 'New title' } }],
+    ]);
+    const response = await t.inject({
+      method: 'POST',
+      url: '/api/projects/' + project.id + '/mrs/12',
+      payload: JSON.stringify('title'),
+      headers: { 'content-type': 'application/json' },
+    });
+    expect(response.statusCode).toBe(200);
+    const id = response.json().id;
+    await dataSource.getRepository(Review).update(id, { status: 'running' });
+    await runMrAutofillJob(deps(), {
+      projectId: project.id,
+      mrIid: 12,
+      fields: ['title'],
+      runId: id,
+      preview: true,
+    });
+    expect(gitlab.writes()).toHaveLength(0);
+    const apply = () =>
+      t.inject({ method: 'POST', url: '/api/reviews/' + id + '/apply' });
+    expect((await apply()).statusCode).toBe(200);
+    expect((await apply()).statusCode).toBe(409);
+    expect(gitlab.writes().map((w) => w.body)).toEqual([
+      { title: 'New title' },
+    ]);
+  });
   it('fills both markers, keeps Draft: and the author text, then starts the review', async () => {
     model.current = scriptedModel([
       [{ tool: 'set_mr_title', input: { title: 'feat: add login' } }],
@@ -166,7 +196,7 @@ describe('autofill and ask jobs', () => {
     expect(gitlab.writes()).toEqual([]);
   });
 
-  it('fails when the model spends its budget reading instead of submitting', async () => {
+  it('waits for more steps when the model spends its budget reading instead of submitting', async () => {
     project = await dataSource
       .getRepository(Project)
       .save({ ...project, config: { maxSteps: 5 } });
@@ -186,8 +216,9 @@ describe('autofill and ask jobs', () => {
       order: { createdAt: 'DESC' },
     });
     expect(scripted.doGenerateCalls).toHaveLength(5);
-    expect(review.status).toBe('failed');
-    expect(review.error).toContain('No description generated');
+    expect(review.status).toBe('exhausted');
+    expect(review.error).toContain('Step budget');
+    expect(review.checkpoint).toBeTruthy();
     expect(gitlab.writes()).toEqual([]);
   });
 

@@ -1,6 +1,5 @@
 import type { MemoryContent } from '@mergewise/shared';
 
-import { runAgent } from '../agent/agent.service.js';
 import {
   diffContext,
   numberLines,
@@ -111,7 +110,9 @@ const threadPrompt = (
  */
 export const runThreadReplyJob = async (deps: JobDeps, job: ThreadReplyJob) => {
   const { dataSource, logger } = deps;
-  const context = await loadJobContext(dataSource, job.projectId, job.mrIid);
+  const context =
+    deps.context ??
+    (await loadJobContext(dataSource, job.projectId, job.mrIid));
   const botUsername = context?.project.scmConnection.botUsername;
   if (!context || !botUsername) return;
   const { project, config, scm, mrRef } = context;
@@ -128,6 +129,7 @@ export const runThreadReplyJob = async (deps: JobDeps, job: ThreadReplyJob) => {
   const lastNote = discussion.notes.filter((n) => !n.isSystem).at(-1);
   if (!comment || !lastNote || lastNote.authorUsername === botUsername) return;
 
+  if (job.runId && lastNote.id !== job.noteId) return;
   const comments = dataSource.getRepository(ReviewComment);
   if (isExplicitDismissal(lastNote.body, config.dismissKeywords)) {
     if (!config.dryRun) {
@@ -142,7 +144,14 @@ export const runThreadReplyJob = async (deps: JobDeps, job: ThreadReplyJob) => {
   }
   if (!project.aiProvider) return;
 
-  const { run, recordSteps, finish } = await startJobRun(dataSource, context, {
+  const {
+    run,
+    deliver,
+    agent: execute,
+    isStopped,
+    recordSteps,
+    finish,
+  } = await startJobRun(dataSource, context, job, {
     jobType: 'threadReply',
   });
   try {
@@ -157,51 +166,54 @@ export const runThreadReplyJob = async (deps: JobDeps, job: ThreadReplyJob) => {
     };
     const proposals: MemoryContent[] = [];
     const memoryFailures: unknown[] = [];
-    const agent = await runAgent({
-      model: createLanguageModel(project.aiProvider),
-      system:
-        system.prompt +
-        (config.memoryEnabled
-          ? `\n\n${MEMORY_GUIDANCE}${config.semanticEnabled && config.indexCode ? ' Use search_project_knowledge to locate related implementations and check their context before drawing conclusions.' : ''}`
-          : ''),
-      prompt: threadPrompt(discussion, comment.tag, code),
-      tools: {
-        ...createMrReadTools({
-          ...context,
-          snapshot: { diffRefs: context.mr.diffRefs, changes },
-          commits,
-          changedSinceLastReview: null,
-        }),
-        ...createLoadSkillTool(system.skills),
-        ...(config.memoryEnabled
-          ? createMemoryTools({
-              ...(config.semanticEnabled && config.indexCode
-                ? {
-                    headSha: context.mr.diffRefs.headSha,
-                    readHead: (path: string) =>
-                      scm.getFile(
-                        project.externalId,
-                        path,
-                        context.mr.diffRefs.headSha,
-                      ),
-                  }
-                : {}),
-              dataSource,
-              projectId: project.id,
-              proposals,
-              onFailure: (error) => memoryFailures.push(error),
-            })
-          : {}),
-        ...createConcludeThreadTool(result),
+    const agent = await execute(
+      {
+        model: createLanguageModel(project.aiProvider),
+        system:
+          system.prompt +
+          (config.memoryEnabled
+            ? `\n\n${MEMORY_GUIDANCE}${config.semanticEnabled && config.indexCode ? ' Use search_project_knowledge to locate related implementations and check their context before drawing conclusions.' : ''}`
+            : ''),
+        prompt: threadPrompt(discussion, comment.tag, code),
+        tools: {
+          ...createMrReadTools({
+            ...context,
+            snapshot: { diffRefs: context.mr.diffRefs, changes },
+            commits,
+            changedSinceLastReview: null,
+          }),
+          ...createLoadSkillTool(system.skills),
+          ...(config.memoryEnabled
+            ? createMemoryTools({
+                ...(config.semanticEnabled && config.indexCode
+                  ? {
+                      headSha: context.mr.diffRefs.headSha,
+                      readHead: (path: string) =>
+                        scm.getFile(
+                          project.externalId,
+                          path,
+                          context.mr.diffRefs.headSha,
+                        ),
+                    }
+                  : {}),
+                dataSource,
+                projectId: project.id,
+                proposals,
+                onFailure: (error) => memoryFailures.push(error),
+              })
+            : {}),
+          ...createConcludeThreadTool(result),
+        },
+        budget: {
+          maxSteps: Math.min(config.maxSteps, MAX_THREAD_STEPS),
+          maxTotalTokens: config.maxTotalTokens,
+          timeoutMs: config.timeoutMinutes * 60_000,
+        },
+        stopTools: ['conclude_thread'],
+        onStep: recordSteps,
       },
-      budget: {
-        maxSteps: Math.min(config.maxSteps, MAX_THREAD_STEPS),
-        maxTotalTokens: config.maxTotalTokens,
-        timeoutMs: config.timeoutMinutes * 60_000,
-      },
-      stopTools: ['conclude_thread'],
-      onStep: recordSteps,
-    });
+      { result, proposals },
+    );
 
     if (memoryFailures.length)
       throw new Error(
@@ -210,14 +222,16 @@ export const runThreadReplyJob = async (deps: JobDeps, job: ThreadReplyJob) => {
       );
     const { conclusion } = result;
     if (conclusion && !config.dryRun) {
-      await scm.replyToDiscussion(mrRef, discussion.id, conclusion.message);
-      if (conclusion.outcome.endsWith('_resolve')) {
-        await scm.setDiscussionResolved(mrRef, discussion.id, true);
-      }
-      await comments.save({
-        ...comment,
-        botReplyCount: comment.botReplyCount + 1,
-        threadOutcome: OUTCOMES[conclusion.outcome] ?? comment.threadOutcome,
+      await deliver('thread', async () => {
+        await scm.replyToDiscussion(mrRef, discussion.id, conclusion.message);
+        if (conclusion.outcome.endsWith('_resolve')) {
+          await scm.setDiscussionResolved(mrRef, discussion.id, true);
+        }
+        await comments.save({
+          ...comment,
+          botReplyCount: comment.botReplyCount + 1,
+          threadOutcome: OUTCOMES[conclusion.outcome] ?? comment.threadOutcome,
+        });
       });
     }
     await finish(
@@ -248,6 +262,7 @@ export const runThreadReplyJob = async (deps: JobDeps, job: ThreadReplyJob) => {
       },
     );
   } catch (error) {
+    if (isStopped()) return;
     logger.error({ error, discussionId: discussion.id }, 'thread reply failed');
     await finish({ status: 'failed', error: describeError(error) });
   }
