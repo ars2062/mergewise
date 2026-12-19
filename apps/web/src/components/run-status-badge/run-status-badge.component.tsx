@@ -5,6 +5,10 @@ export const STATUS_INFO: Record<
   ReviewStatus,
   { label: string; color: string }
 > = {
+  queued: { label: 'Queued', color: 'gray' },
+  pausing: { label: 'Pausing', color: 'yellow' },
+  paused: { label: 'Paused', color: 'yellow' },
+  exhausted: { label: 'Budget exhausted', color: 'orange' },
   running: { label: 'Running', color: 'blue' },
   completed: { label: 'Completed', color: 'green' },
   failed: { label: 'Failed', color: 'red' },

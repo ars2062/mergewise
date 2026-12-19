@@ -29,7 +29,9 @@ export const useReviewQuery = (id: string) =>
     queryKey: ['reviews', id],
     queryFn: () => api<ReviewDetailDto>(`/reviews/${id}`),
     refetchInterval: (query) =>
-      query.state.data?.status === 'running' ? 5_000 : false,
+      ['queued', 'running', 'pausing'].includes(query.state.data?.status ?? '')
+        ? 5_000
+        : false,
   });
 
 export const useDashboardQuery = (days: number, projectId: string | null) =>
@@ -41,3 +43,24 @@ export const useDashboardQuery = (days: number, projectId: string | null) =>
       ),
     placeholderData: keepPreviousData,
   });
+
+import type { OpenMrDto } from '@mergewise/shared';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+export const useMrsQuery = (id: string, page: number) =>
+  useQuery({
+    queryKey: ['mrs', id, page],
+    queryFn: () => api<OpenMrDto[]>('/projects/' + id + '/mrs?page=' + page),
+  });
+export const useRunMutation = () => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ path, body }: { path: string; body?: unknown }) =>
+      api<{ id: string }>(path, { method: 'POST', body }),
+    onSettled: () =>
+      Promise.all(
+        ['reviews', 'mrs', 'dashboard'].map((key) =>
+          client.invalidateQueries({ queryKey: [key] }),
+        ),
+      ),
+  });
+};
