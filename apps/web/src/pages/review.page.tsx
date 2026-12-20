@@ -12,7 +12,7 @@ import {
   Title,
 } from '@mantine/core';
 import { IconExternalLink } from '@tabler/icons-react';
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import { Link, useParams } from 'react-router';
 
 import { useReviewQuery } from '../api';
@@ -55,8 +55,16 @@ const Fact = (props: FactProps) => {
 export default function ReviewPage() {
   const { id = '' } = useParams();
   const review = useReviewQuery(id);
+  const [selectedTab, setSelectedTab] = useState<string | null>(null);
+  const [hasVisitedTrace, setHasVisitedTrace] = useState(false);
   if (!review.data) return <Loader />;
   const run = review.data;
+  const activeTab =
+    selectedTab ?? (run.jobType === 'review' ? 'findings' : 'trace');
+  const changeTab = (value: string | null) => {
+    if (value === 'trace' || activeTab === 'trace') setHasVisitedTrace(true);
+    setSelectedTab(value);
+  };
 
   return (
     <Stack>
@@ -106,10 +114,7 @@ export default function ReviewPage() {
           <Fact label="Cost">{formatCost(run.costUsd)}</Fact>
         </SimpleGrid>
       </Paper>
-      <Tabs
-        defaultValue={run.jobType === 'review' ? 'findings' : 'trace'}
-        keepMounted={false}
-      >
+      <Tabs value={activeTab} onChange={changeTab} keepMounted={false}>
         <Tabs.List mb="md">
           <Tabs.Tab value="findings">Findings ({run.findingCount})</Tabs.Tab>
           <Tabs.Tab value="threads">Threads ({run.threads.length})</Tabs.Tab>
@@ -121,8 +126,15 @@ export default function ReviewPage() {
         <Tabs.Panel value="threads">
           <ThreadsList threads={run.threads} />
         </Tabs.Panel>
-        <Tabs.Panel value="trace">
-          <TraceTimeline steps={run.steps} />
+        <Tabs.Panel value="trace" keepMounted>
+          {(hasVisitedTrace || activeTab === 'trace') && (
+            <TraceTimeline
+              key={run.id}
+              steps={run.steps}
+              status={run.status}
+              isVisible={activeTab === 'trace'}
+            />
+          )}
         </Tabs.Panel>
       </Tabs>
     </Stack>
