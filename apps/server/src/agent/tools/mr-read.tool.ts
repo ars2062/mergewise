@@ -9,7 +9,12 @@ import type {
   ScmProvider,
 } from '../../scm/index.js';
 import { parseUnifiedDiff } from '../../scm/index.js';
-import { formatDiff, numberLines, wrapUntrusted } from '../model-input.util.js';
+import {
+  DIFF_ANCHORS,
+  formatDiff,
+  numberLines,
+  wrapUntrusted,
+} from '../model-input.util.js';
 import type { visibleReads } from '../review-loop.util.js';
 
 const MAX_FILE_LINES = 400;
@@ -92,7 +97,8 @@ export const createMrReadTools = (context: MrReadContext) => {
 
     get_file_diff: tool({
       description:
-        'The diff of one changed file. Each line shows: old line number, new line number, +/-/space, text. Anchor findings to these numbers.',
+        'The diff of one changed file. A space separates each prefix from the source line. ' +
+        DIFF_ANCHORS,
       inputSchema: z.object({ path: z.string() }),
       execute: async ({ path }) => {
         const change = snapshot.changes.find(

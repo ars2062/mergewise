@@ -69,15 +69,24 @@ describe('fixed review workload', () => {
       });
       const paths = fixture.files.map((f) => f.path);
       const script = scriptedModel([]);
+      const inspected = new Set<string>();
       let groups = 0;
       let compared = false;
       let explicit = false;
       let bytes = 0;
       let peak = 0;
+      const phases = { investigation: 0, verification: 0, reporting: 0 };
+      let systemBytes = 0;
+      let toolResultBytes = 0;
+      let toolSchemaBytes = 0;
       script.doGenerate = async (options) => {
         const text = JSON.stringify(options.prompt);
-        bytes += Buffer.byteLength(text);
-        peak = Math.max(peak, Buffer.byteLength(text));
+        const size = Buffer.byteLength(text);
+        toolSchemaBytes += Buffer.byteLength(
+          JSON.stringify(options.tools ?? []),
+        );
+        bytes += size;
+        peak = Math.max(peak, size);
         const user = options.prompt.find((m) => m.role === 'user');
         const content =
           user?.content
@@ -95,6 +104,50 @@ describe('fixed review workload', () => {
           : undefined;
         const verify = !!task?.groups;
         const report = task && !verify && !task.files.length;
+        phases[
+          report ? 'reporting' : verify ? 'verification' : 'investigation'
+        ] += size;
+        for (const message of options.prompt) {
+          if (message.role === 'system')
+            systemBytes += Buffer.byteLength(JSON.stringify(message));
+          if (message.role !== 'tool') continue;
+          toolResultBytes += Buffer.byteLength(JSON.stringify(message));
+          for (const part of message.content) {
+            if (
+              part.type !== 'tool-result' ||
+              part.toolName !== 'get_file_diff' ||
+              part.output.type !== 'json'
+            )
+              continue;
+            const { path, diff } = part.output.value as {
+              path: string;
+              diff: string;
+            };
+            const file = fixture.files.find((f) => f.path === path)!;
+            const lines = diff.split('\n').slice(1, -1);
+            const old = file.before ? file.before.split('\n') : [];
+            const current = file.after.split('\n');
+            const compact = /^[+-]\d+ /.test(lines[0]);
+            const expected = [
+              ...old.map(
+                (line, i) =>
+                  (compact
+                    ? '-' + (i + 1)
+                    : String(i + 1).padStart(4) + '      -') +
+                  ' ' +
+                  line,
+              ),
+              ...current.map(
+                (line, i) =>
+                  (compact ? '+' + (i + 1) : String(i + 1).padStart(9) + ' +') +
+                  ' ' +
+                  line,
+              ),
+            ];
+            expect(lines).toEqual(expected);
+            inspected.add(path);
+          }
+        }
         const files = verify ? paths : (task?.files ?? paths);
         const firstStep = !options.prompt.some((m) => m.role === 'tool');
         const canComplete = options.tools?.some(
@@ -164,11 +217,21 @@ describe('fixed review workload', () => {
         .getRepository(Review)
         .findOneByOrFail({ projectId: project.id });
       expect(review.status, review.error ?? '').toBe('completed');
+      expect(inspected).toEqual(new Set(paths));
       expect(gitlab.writes()).toHaveLength(0);
       const findings = await dataSource
         .getRepository(Finding)
         .findBy({ reviewId: review.id });
       expect(findings.map((f) => f.text)).toEqual(fixture.defects);
+      for (const finding of findings) {
+        expect(finding.anchor).toEqual({
+          path: first.path,
+          line: fixture.id === 'contract' ? 2 : 1,
+        });
+        expect(finding.context).toContain(
+          first.after.split('\n')[finding.anchor!.line! - 1],
+        );
+      }
       expect(explicit).toBe(process.env.REVIEW_BENCHMARK_BASELINE !== '1');
       if (explicit) {
         expect(review.progress).toMatchObject({
@@ -186,6 +249,10 @@ describe('fixed review workload', () => {
             compared,
             bytes,
             peak,
+            phases,
+            systemBytes,
+            toolResultBytes,
+            toolSchemaBytes,
             steps: review.progress?.steps,
             findings: findings.length,
           }),

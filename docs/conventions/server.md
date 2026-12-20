@@ -80,12 +80,16 @@ pnpm dev                     # tsx watch, loads ../../.env
 
 ## Review benchmarks
 
+- Compare total and peak serialized prompt bytes on the same fixtures. Phase totals cover investigation, verification and reporting. System messages and tool results are subsets of the prompt. Count tool schemas separately. These byte measurements do not measure billed tokens or model accuracy.
+
 - Run `REVIEW_BENCHMARK_STATS=1 pnpm --filter @mergewise/server exec vitest run src/test/review-benchmark.test.ts --reporter=verbose --silent=false` against the test database. For the pre-coverage server, copy the same benchmark test, case utility and fake GitLab utility into its test directory and set `REVIEW_BENCHMARK_BASELINE=1`. The two large workloads exercise full diff rereads and focused verification separately. The scripted model receives the expected findings. Only use these tests to assess orchestration, delivery and serialized prompt bytes.
 - From `apps/server`, run `pnpm exec tsx src/test/review-benchmark.util.ts cases` to print the fixed changes and answer key. Keep the key out of model inputs. The boundary case rejects the last available seat. The contract case passes seconds into a millisecond timer. The clean and refactor cases have no seeded defect.
 - Score human-reviewed results locally with `pnpm exec tsx src/test/review-benchmark.util.ts score /path/to/pairs.json`. Use a JSON array with one object per case. Each object has `caseId`, `baseline` and `candidate`. Both sides contain the full review API response under `review` and a `labels` object mapping every finding ID to a seeded defect ID, `other-confirmed` or `false-positive`. Use `verifiedFiles` beside `review` for manually verified baseline paths when coverage tracking was unavailable. Keep exports outside git.
 - Use identical revisions per pair, one pinned model version and matching limits. Check provider settings and compaction configuration separately. Missing coverage cannot establish token savings. Inspect individual regressions, repeat reads, partial runs, lost results and duplicate deliveries before rollout. The scorer exits nonzero on invalid inputs or quality blockers. The token target is secondary. Four synthetic cases provide a smoke test only.
 
 ## Agent and reviews
+
+- Diff tool results use `+N` for additions, `-N` for deletions and `M:N` for context (old and new numbers). Keep source whitespace after the separator and preserve every anchor. Use `DIFF_ANCHORS` for tool and validation guidance.
 
 - Review coverage lives in `RunProgress.coverage` for the current base and head. Record successful reads only after each model step. Only `complete_review_task` can mark a group reviewed, after checking every changed path against earlier evidence. Keep findings separate from coverage. A file read cannot prove removed lines were reviewed.
 - Route large, multi-file scopes through sequential conversations. Group adjacent paths by estimated diff cost. Deterministic planning uses no model calls. Allow groups 75% of each run limit, reserve 15% for cross-group checks and 10% for reporting. Retry unfinished groups once from released capacity. Keep one cumulative trace and checkpoint. Require evidence from every batch in earlier comparison steps before accepting verification. Reopen groups with unfinished verification on a new revision.

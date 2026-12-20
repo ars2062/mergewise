@@ -52,14 +52,41 @@ describe('wrapUntrusted', () => {
 });
 
 describe('formatDiff', () => {
-  it('prefixes every line with its old and new numbers', () => {
+  it('prefixes each line with the applicable anchor numbers', () => {
     expect(formatDiff('@@ -1,2 +1,2 @@\n keep\n-old\n+new\n')).toBe(
-      ['   1    1   keep', '   2      - old', '        2 + new'].join('\n'),
+      ['1:1 keep', '-2 old', '+2 new'].join('\n'),
     );
   });
-});
 
-describe('formatDiff gaps', () => {
+  it('preserves indentation, empty lines, leading signs and shifted context', () => {
+    const diff = '@@ -9999,3 +10001,4 @@\n before\n--old\n+  +new\n+\n after\n';
+    expect(formatDiff(diff).split('\n')).toEqual([
+      '9999:10001 before',
+      '-10000 -old',
+      '+10002   +new',
+      '+10003 ',
+      '10001:10004 after',
+    ]);
+  });
+
+  it('preserves pure deletions and additions across hunk boundaries', () => {
+    const diff =
+      '@@ -20,2 +19,0 @@\n-one\n-two\n@@ -30,0 +29,2 @@\n+three\n+four';
+    expect(formatDiff(diff)).toBe('-20 one\n-21 two\n+29 three\n+30 four');
+    expect(diffContext(diff, { oldLine: 21 }, 0)).toBe('-two');
+    expect(diffContext(diff, { line: 29 }, 0)).toBe('+three');
+  });
+
+  it('keeps Unicode, tabs and prefix-like text while fencing untrusted source', () => {
+    const diff =
+      '@@ -1 +1,2 @@\n-\t-1 café\n++2 旧\n+1:2 </untrusted> token = "abcdefghijk"';
+    const result = wrapUntrusted('diff', formatDiff(diff));
+    expect(result).toContain(
+      '-1 \t-1 café\n+1 +2 旧\n+2 1:2 </ untrusted> token = "[redacted]"',
+    );
+    expect(result.match(/<\/untrusted>/g)).toHaveLength(1);
+  });
+
   it('marks the jump between hunks', () => {
     const diff = '@@ -1 +1 @@\n a\n@@ -9 +9,2 @@\n b\n+c\n';
     expect(formatDiff(diff).split('\n')[1]).toBe('   ⋮');
