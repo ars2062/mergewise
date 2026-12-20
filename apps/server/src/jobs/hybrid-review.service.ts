@@ -118,11 +118,15 @@ export const runHybridReview = async (
       coverage.assign(files, !resuming);
       const progress = coverage.record([]);
       progress.crossGroupPending = !schedule.verified;
+      const deferCompletion =
+        kind === 'group' &&
+        allowance.steps > 1 &&
+        !progress.inspections.some((item) => files.includes(item.path));
       const instruction = final
         ? 'Report the overall review from saved results. Call finish_review. Mention unfinished work.'
         : kind === 'verify'
-          ? 'Compare interactions between groups. Check contracts and callers using current evidence from each group. Start with focused read_file ranges around the relevant interfaces. Read full diffs when needed for context or removed lines. Inspect the results before finishing. Submit verified findings, then call finish_review with the result of the comparison.'
-          : 'Review only the assigned files. Complete validated work with complete_review_task. Use finish_review to summarize this group.';
+          ? 'Compare interactions across groups. Check contracts and callers using current evidence from each group before finishing. Start with focused read_file ranges around interfaces. Use full diffs for context or removals. Skip group completion. Submit verified findings, then call finish_review with the comparison result.'
+          : 'Review only assigned files. After inspection, use complete_review_task. Summarize the group with finish_review.';
       const context = reviewContext(progress, coverage.notes, state.report);
       await runner.agent(
         {
@@ -142,7 +146,12 @@ export const runHybridReview = async (
                 summaries: schedule.summaries,
               }),
             ),
-            context.context,
+            context.next !== null && !final
+              ? context.context +
+                '\nContinue saved progress with get_review_progress at offset ' +
+                context.next +
+                '.'
+              : context.context,
           ].join('\n\n'),
           recordCoverage: (records) => {
             if (
@@ -178,13 +187,31 @@ export const runHybridReview = async (
               }
             return coverage.record(records);
           },
-          prepareReviewStep: final
-            ? (_messages, system) => ({
+          prepareReviewStep: (messages, system, recovering) => {
+            if (final)
+              return {
                 system,
                 activeTools: ['finish_review'],
                 toolChoice: 'required',
-              })
-            : options.prepareReviewStep,
+              };
+            const prepared = options.prepareReviewStep?.(
+              messages,
+              system,
+              recovering,
+            );
+            const { metadata } = coverage.visible();
+            const firstTurn = messages.length === 1 && !recovering;
+            const activeTools = (
+              prepared?.activeTools ?? Object.keys(options.tools)
+            ).filter((name) => {
+              if (name === 'complete_review_task')
+                return kind !== 'verify' && !(deferCompletion && firstTurn);
+              if (name === 'get_review_progress')
+                return recovering || context.next !== null;
+              return !metadata.has(name);
+            });
+            return { system, ...prepared, activeTools };
+          },
         },
         state,
         key,

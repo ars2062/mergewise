@@ -1296,7 +1296,11 @@ describe('review job', () => {
         input: { summary },
       });
       const script = scriptedModel([
-        [read(a)],
+        [
+          read(a),
+          { tool: 'get_mr_overview', input: {} },
+          { tool: 'list_changed_files', input: {} },
+        ],
         [completeGroup(a), finish('Caller')],
         [read(b)],
         [completeGroup(b), finish('Callee')],
@@ -1341,6 +1345,31 @@ describe('review job', () => {
       expect(JSON.stringify(script.doGenerateCalls[4].prompt)).toContain(
         'Caller',
       );
+      const tools = script.doGenerateCalls.map((call) =>
+        call.tools?.map((tool) => tool.name),
+      );
+      const metadata = ['get_mr_overview', 'list_changed_files'];
+      for (const available of tools.slice(0, 6)) {
+        expect(available).toEqual(
+          expect.arrayContaining([
+            'read_file',
+            'get_file_diff',
+            'search_code',
+            'list_discussions',
+            'add_finding',
+            'finish_review',
+          ]),
+        );
+        expect(available).not.toContain('get_review_progress');
+      }
+      expect(tools[0]).toEqual(expect.arrayContaining(metadata));
+      for (const name of metadata) expect(tools[1]).not.toContain(name);
+      expect(tools[2]).toEqual(expect.arrayContaining(metadata));
+      expect(tools[0]).not.toContain('complete_review_task');
+      expect(tools[1]).toContain('complete_review_task');
+      expect(tools[4]).not.toContain('complete_review_task');
+      expect(tools[5]).not.toContain('complete_review_task');
+      expect(tools[6]).toEqual(['finish_review']);
       expect(review.progress?.coverage?.crossGroupPending).toBe(!verified);
       if (!verified) {
         await dataSource
@@ -1361,6 +1390,49 @@ describe('review job', () => {
     },
   );
 
+  it.each([false, true])(
+    'offers saved progress on recovery or pagination (paged=%s)',
+    async (paged) => {
+      await useMode('approval', { reviewCompactAtTokens: paged ? 0 : 1 });
+      const a = 'src/a.ts';
+      const b = paged ? 'nested/'.repeat(600) + 'b.ts' : 'src/b.ts';
+      const diff = '@@ -0,0 +1 @@\n+' + 'x'.repeat(48000);
+      stubFakeGitlab({ diff, extraDiffs: [{ path: b, diff }] });
+      const read = (path: string) => ({
+        tool: 'get_file_diff',
+        input: { path },
+      });
+      const finish = { tool: 'finish_review', input: { summary: 'Done' } };
+      const [first, second] = paged ? [b, a] : [a, b];
+      const script = scriptedModel([
+        [read(first)],
+        [
+          paged
+            ? { tool: 'get_review_progress', input: { offset: 4096 } }
+            : { tool: 'list_discussions', input: {} },
+        ],
+        [completeGroup(first), finish],
+        [read(second)],
+        [completeGroup(second), finish],
+        [read(a), read(b)],
+        [finish],
+        [finish],
+      ]);
+      model.current = script;
+      await run();
+      expect(await latestReview()).toMatchObject({ status: 'completed' });
+      const available = script.doGenerateCalls.map((c) =>
+        c.tools?.some((t) => t.name === 'get_review_progress'),
+      );
+      expect(available.slice(0, 4)).toEqual([paged, paged, true, paged]);
+      expect(available.at(-1)).toBe(false);
+      if (paged)
+        expect(JSON.stringify(script.doGenerateCalls[0].prompt)).toContain(
+          'offset 4096',
+        );
+    },
+  );
+
   it('moves past a stalled batch and spends released capacity on unfinished work', async () => {
     await useMode('approval', { maxSteps: 16 });
     const a = 'src/a.ts',
@@ -1369,7 +1441,7 @@ describe('review job', () => {
     stubFakeGitlab({ diff, extraDiffs: [{ path: b, diff }] });
     const read = (path: string) => ({ tool: 'get_file_diff', input: { path } });
     const finish = { tool: 'finish_review', input: { summary: 'Done' } };
-    model.current = scriptedModel([
+    const script = scriptedModel([
       ...Array.from({ length: 6 }, () => [read(a)]),
       [read(b)],
       [completeGroup(b), finish],
@@ -1379,7 +1451,11 @@ describe('review job', () => {
       [finish],
       [finish],
     ]);
+    model.current = script;
     await run();
+    expect(script.doGenerateCalls[8].tools?.map((t) => t.name)).toContain(
+      'complete_review_task',
+    );
     expect(await latestReview()).toMatchObject({
       status: 'completed',
       progress: {
@@ -1413,6 +1489,12 @@ describe('review job', () => {
       status: 'partial',
       progress: { steps: 8, coverage: { uncheckedFiles: [] } },
     });
+    expect(script.doGenerateCalls[6].tools?.map((t) => t.name)).toEqual(
+      expect.arrayContaining(['add_finding', 'finish_review']),
+    );
+    expect(script.doGenerateCalls[6].tools?.map((t) => t.name)).not.toContain(
+      'complete_review_task',
+    );
     expect(JSON.stringify(script.doGenerateCalls[6].prompt)).toContain(
       'Compare interactions',
     );

@@ -25,6 +25,7 @@ export const visibleReads = (messages: ModelMessage[]) => {
     string,
     { start: number; end: number; total: number }[]
   >();
+  const metadata = new Set<string>();
   const diffs = new Set<string>();
   const searches = new Map<string, string>();
   const queries = new Set<string>();
@@ -42,6 +43,11 @@ export const visibleReads = (messages: ModelMessage[]) => {
       if (part.type !== 'tool-result' || part.output.type !== 'json') continue;
       const value = part.output.value;
       if (!value || typeof value !== 'object' || 'error' in value) continue;
+      if (
+        (part.toolName === 'get_mr_overview' && 'headSha' in value) ||
+        (part.toolName === 'list_changed_files' && Array.isArray(value))
+      )
+        metadata.add(part.toolName);
       if (part.toolName === 'search_code' && Array.isArray(value)) {
         const query = searches.get(part.toolCallId);
         if (query) queries.add(query);
@@ -63,6 +69,7 @@ export const visibleReads = (messages: ModelMessage[]) => {
     }
   }
   return {
+    metadata,
     diffs,
     queries,
     covers: (path: string, start: number, end: number) => {

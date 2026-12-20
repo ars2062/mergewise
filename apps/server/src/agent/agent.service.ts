@@ -196,6 +196,14 @@ export const runAgent = async (options: RunAgentOptions) => {
           baseSystem,
           recovering,
         );
+        const reportingTools = [
+          'add_finding',
+          'complete_review_task',
+          'finish_review',
+        ].filter(
+          (name) =>
+            !prepared?.activeTools || prepared.activeTools.includes(name),
+        );
         return {
           messages: compacted?.messages,
           ...prepared,
@@ -203,12 +211,11 @@ export const runAgent = async (options: RunAgentOptions) => {
             !options.reportingOnly && {
               system:
                 (prepared?.system ?? baseSystem) +
-                '\n\nReporting budget reached. Submit verified findings and completed groups now. Call finish_review with a concise summary, including any unchecked work. Do not invent findings.',
-              activeTools: [
-                'add_finding',
-                'complete_review_task',
-                'finish_review',
-              ],
+                (reportingTools.includes('complete_review_task')
+                  ? '\n\nReporting budget reached. Submit verified findings and completed groups now.'
+                  : '\n\nReporting budget reached. Submit verified findings now.') +
+                ' Call finish_review with a concise summary, including any unchecked work. Do not invent findings.',
+              activeTools: reportingTools,
               toolChoice: 'required' as const,
             }),
           ...(options.requireStopTool &&
