@@ -135,9 +135,24 @@ describe('review quality benchmark', () => {
       readMetrics([
         diff,
         diff,
+        {
+          toolName: 'get_review_evidence',
+          isError: false,
+          output: { path: 'a', excerpt: 'sample' },
+        },
+        {
+          toolName: 'get_review_evidence',
+          isError: false,
+          output: { path: 'a', alreadyRead: true },
+        },
         { ...diff, output: { path: 'a', alreadyRead: true } },
       ]),
-    ).toMatchObject({ diffReads: 2, repeatedDiffs: 1, lines: 0 });
+    ).toMatchObject({
+      evidenceReads: 1,
+      diffReads: 2,
+      repeatedDiffs: 1,
+      lines: 0,
+    });
   });
   it('counts partial overlap only for successful reads of the same path', () => {
     const read = (path: string, shownLines: string) => ({

@@ -10,6 +10,7 @@ import { wrapUntrusted } from './model-input.util.js';
 const READ_TOOLS = new Set([
   'read_file',
   'get_file_diff',
+  'get_review_evidence',
   'search_code',
   'get_review_progress',
 ]);

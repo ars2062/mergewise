@@ -1506,6 +1506,72 @@ describe('review job', () => {
     },
   );
 
+  it.each([true, false])(
+    'requires usable earlier evidence from every batch and permits full diff fallback (expand=%s)',
+    async (expand) => {
+      await useMode('approval');
+      const a = 'src/a.ts',
+        b = 'src/b.ts';
+      const diff =
+        '@@ -0,0 +1,8 @@\n+' +
+        Array(7).fill('code').join('\n+') +
+        '\n+' +
+        'x'.repeat(48000);
+      stubFakeGitlab({ diff, extraDiffs: [{ path: b, diff }] });
+      const read = (path: string) => ({
+        tool: 'get_file_diff',
+        input: { path },
+      });
+      const evidence = (path: string, line: number) => ({
+        tool: 'get_review_evidence',
+        input: { path, line },
+      });
+      const finish = { tool: 'finish_review', input: { summary: 'Done' } };
+      const script = scriptedModel([
+        [read(a)],
+        [completeGroup(a), finish],
+        [read(b)],
+        [completeGroup(b), finish],
+        [evidence(a, 1), evidence(b, 100)],
+        [evidence(a, 1), ...(expand ? [read(a), read(b)] : [])],
+        [...(expand ? [] : [evidence(b, 1)]), finish],
+        [finish],
+      ]);
+      model.current = script;
+      await run();
+      const review = (await latestReview())!;
+      expect(review.status).toBe(expand ? 'completed' : 'partial');
+      expect(review.progress?.coverage?.crossGroupPending).toBe(!expand);
+      const offered = script.doGenerateCalls.map((c) =>
+        c.tools?.some((t) => t.name === 'get_review_evidence'),
+      );
+      expect(offered).toEqual([
+        false,
+        false,
+        false,
+        false,
+        true,
+        true,
+        true,
+        false,
+      ]);
+      const steps = await dataSource
+        .getRepository(ReviewStep)
+        .find({ where: { reviewId: review.id, stepNumber: 6 } });
+      expect(
+        steps.find((s) => s.toolName === 'get_review_evidence')?.output,
+      ).toMatchObject({ alreadyRead: true });
+      if (expand)
+        expect(
+          steps.find(
+            (s) =>
+              s.toolName === 'get_file_diff' &&
+              (s.input as { path: string }).path === a,
+          )?.output,
+        ).toMatchObject({ diff: expect.stringContaining('x'.repeat(48000)) });
+    },
+  );
+
   it('moves past a stalled batch and spends released capacity on unfinished work', async () => {
     await useMode('approval', { maxSteps: 16 });
     const a = 'src/a.ts',

@@ -50,11 +50,17 @@ const ratio = (n: number, d: number) => (d ? n / d : null);
 export const readMetrics = (steps: Sample['review']['steps']) => {
   const paths = new Map<string, Set<number>>();
   const diffs = new Set<string>();
+  let evidenceReads = 0;
   let diffReads = 0;
   let lines = 0,
     repeated = 0;
   for (const step of steps) {
     if (step.isError) continue;
+    if (
+      step.toolName === 'get_review_evidence' &&
+      z.object({ excerpt: id, path: id }).safeParse(step.output).success
+    )
+      evidenceReads++;
     if (step.toolName === 'get_file_diff') {
       const diff = z
         .object({ path: id, diff: z.string() })
@@ -86,7 +92,13 @@ export const readMetrics = (steps: Sample['review']['steps']) => {
       seen.add(line);
     }
   }
-  return { lines, repeated, diffReads, repeatedDiffs: diffReads - diffs.size };
+  return {
+    lines,
+    repeated,
+    evidenceReads,
+    diffReads,
+    repeatedDiffs: diffReads - diffs.size,
+  };
 };
 
 const score = (sample: Sample, fixture: (typeof reviewCases)[number]) => {
@@ -188,6 +200,7 @@ export const scoreReviews = (input: unknown) => {
         | 'lines'
         | 'repeated'
         | 'tokens'
+        | 'evidenceReads'
         | 'diffReads'
         | 'repeatedDiffs',
     ) => rows.reduce((n, r) => n + r[key], 0);
@@ -207,6 +220,7 @@ export const scoreReviews = (input: unknown) => {
         sum('reported') - sum('falsePositives'),
         sum('reported'),
       ),
+      evidenceReads: sum('evidenceReads'),
       diffReads: sum('diffReads'),
       repeatedDiffs: sum('repeatedDiffs'),
       found: sum('found'),

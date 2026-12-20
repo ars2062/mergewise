@@ -38,13 +38,16 @@ describe('fixed review workload', () => {
 
   it.each(
     reviewCases.flatMap((fixture) =>
-      (fixture.large ? [false, true] : [false]).map((focused) => ({
-        ...fixture,
-        focused,
-      })),
+      (fixture.large ? ['full', 'focused', 'evidence'] : ['full']).map(
+        (strategy) => ({
+          strategy,
+          focused: strategy === 'focused',
+          ...fixture,
+        }),
+      ),
     ),
   )(
-    'records scripted findings and coverage for $id (focused=$focused)',
+    'records scripted findings and coverage for $id ($strategy)',
     async (fixture) => {
       const project = await createJobFixtures({
         deliveryMode: 'approval',
@@ -70,6 +73,7 @@ describe('fixed review workload', () => {
       const paths = fixture.files.map((f) => f.path);
       const script = scriptedModel([]);
       const inspected = new Set<string>();
+      const reused = new Set<string>();
       let groups = 0;
       let compared = false;
       let explicit = false;
@@ -113,6 +117,31 @@ describe('fixed review workload', () => {
           if (message.role !== 'tool') continue;
           toolResultBytes += Buffer.byteLength(JSON.stringify(message));
           for (const part of message.content) {
+            if (
+              part.type === 'tool-result' &&
+              part.toolName === 'get_review_evidence' &&
+              part.output.type === 'json'
+            ) {
+              const result = part.output.value as {
+                path: string;
+                excerpt: string;
+                omittedLines: number;
+              };
+              const source = fixture.files.find((f) => f.path === result.path)!;
+              expect(result.excerpt).toContain(
+                '+1 ' + source.after.split('\n')[0],
+              );
+              if (source.before)
+                expect(result.excerpt).toContain(
+                  '-1 ' + source.before.split('\n')[0],
+                );
+              if (fixture.id === 'contract' && result.path === first.path)
+                expect(result.excerpt).toContain(
+                  '+2 ' + source.after.split('\n')[1],
+                );
+              expect(result.omittedLines).toBeGreaterThan(0);
+              reused.add(result.path);
+            }
             if (
               part.type !== 'tool-result' ||
               part.toolName !== 'get_file_diff' ||
@@ -162,12 +191,16 @@ describe('fixed review workload', () => {
         const calls =
           firstStep && !report
             ? files.map((path) =>
-                verify && fixture.focused
-                  ? {
-                      tool: 'read_file',
-                      input: { path, startLine: 1, endLine: 10 },
-                    }
-                  : { tool: 'get_file_diff', input: { path } },
+                verify &&
+                fixture.strategy === 'evidence' &&
+                options.tools?.some((t) => t.name === 'get_review_evidence')
+                  ? { tool: 'get_review_evidence', input: { path } }
+                  : verify && fixture.focused
+                    ? {
+                        tool: 'read_file',
+                        input: { path, startLine: 1, endLine: 10 },
+                      }
+                    : { tool: 'get_file_diff', input: { path } },
               )
             : [
                 ...(canComplete && !verify && !report
@@ -234,6 +267,8 @@ describe('fixed review workload', () => {
       }
       expect(explicit).toBe(process.env.REVIEW_BENCHMARK_BASELINE !== '1');
       if (explicit) {
+        if (fixture.strategy === 'evidence')
+          expect(reused).toEqual(new Set(paths));
         expect(review.progress).toMatchObject({
           coverage: { uncheckedFiles: [] },
         });
@@ -244,6 +279,7 @@ describe('fixed review workload', () => {
         console.info(
           JSON.stringify({
             id: fixture.id,
+            strategy: fixture.strategy,
             focused: fixture.focused,
             groups,
             compared,

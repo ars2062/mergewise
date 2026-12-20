@@ -88,6 +88,8 @@ Open the latest run to see tokens, steps and active time. **Pause after step** l
 
 For large changes, Mergewise reviews groups of files in separate conversations. Each group gets a share of the project limits. After every group has had a turn, unused capacity can go to unfinished work. Mergewise reserves time, steps and tokens to check interactions between groups and write the report. An interrupted comparison leaves the review partial even when every file was checked.
 
+During the comparison, the reviewer can request short excerpts from diffs it inspected on this revision. Each excerpt shows numbered lines, the group completion step and how many lines were omitted. The reviewer can request another location, read the current file or open the full diff. A group summary alone cannot satisfy the comparison check.
+
 A **Partial review** means the reviewer ran out of budget, stopped making progress or ended before it confirmed all changes and submitted a summary. Open the run to see unchecked files. Zero comments on a partial review leave those changes unverified.
 
 Mergewise saves accepted findings after each step. When a partial review ends, approval projects show the findings in the inbox. Draft and publish projects send them to GitLab. Dry runs keep them in Mergewise. If budget remains, choose **Resume** to continue on the same revision. Previously posted comments count toward the run’s limit, and dismissed findings stay dismissed.

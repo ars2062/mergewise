@@ -26,6 +26,7 @@ export const visibleReads = (messages: ModelMessage[]) => {
     { start: number; end: number; total: number }[]
   >();
   const metadata = new Set<string>();
+  const excerpts = new Set<string>();
   const diffs = new Set<string>();
   const searches = new Map<string, string>();
   const queries = new Set<string>();
@@ -53,6 +54,14 @@ export const visibleReads = (messages: ModelMessage[]) => {
         if (query) queries.add(query);
       }
       if (!('path' in value) || typeof value.path !== 'string') continue;
+      if (
+        part.toolName === 'get_review_evidence' &&
+        'anchors' in value &&
+        Array.isArray(value.anchors) &&
+        'excerpt' in value
+      )
+        for (const anchor of value.anchors)
+          excerpts.add(JSON.stringify([value.path, anchor]));
       if (part.toolName === 'get_file_diff' && 'diff' in value)
         diffs.add(value.path);
       if (
@@ -70,6 +79,7 @@ export const visibleReads = (messages: ModelMessage[]) => {
   }
   return {
     metadata,
+    excerpts,
     diffs,
     queries,
     covers: (path: string, start: number, end: number) => {

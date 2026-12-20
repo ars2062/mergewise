@@ -19,6 +19,7 @@ import {
   reviewGuidance,
   visibleReads,
 } from '../review-loop.util.js';
+import { createReviewEvidenceTools } from './review-evidence.tool.js';
 import type { ReviewReport } from './review-report.tool.js';
 
 type Inspection = ReviewCoverage['inspections'][number];
@@ -273,6 +274,8 @@ export const createReviewCoverage = (
   });
   return {
     scope,
+    verificationTools: () =>
+      createReviewEvidenceTools(snapshot, coverage, report, () => visible),
     assign: (files: string[], reset: boolean) => {
       assigned = new Set(files);
       if (reset) coverage.stalledSteps = 0;
