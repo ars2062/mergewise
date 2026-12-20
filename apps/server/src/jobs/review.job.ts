@@ -265,11 +265,11 @@ export const runReviewJob = async (deps: JobDeps, job: ReviewJob) => {
     });
     const recorded = new Set(saved.map((f) => f.fingerprint));
     let reason: string | null = null;
+    const extensions =
+      (fragments ? '\n\n## From plugins\n\n' + fragments : '') + memorySystem;
     const options: Parameters<typeof execute>[0] = {
       model: createLanguageModel(project.aiProvider),
-      system: fragments
-        ? `${system.prompt}\n\n## From plugins\n\n${fragments}${memorySystem}`
-        : system.prompt + memorySystem,
+      system: system.prompt + extensions,
       prompt: reviewPrompt(
         job.mrIid,
         review.sinceSha,
@@ -368,7 +368,14 @@ export const runReviewJob = async (deps: JobDeps, job: ReviewJob) => {
     }
     await (
       hybrid
-        ? runHybridReview(runner, options, state, coverage, batches)
+        ? runHybridReview(
+            runner,
+            options,
+            state,
+            coverage,
+            batches,
+            (phase) => system.reviewPhase(phase) + extensions,
+          )
         : execute(options, state)
     ).catch((error) => {
       if (!(error instanceof PartialReviewError)) throw error;

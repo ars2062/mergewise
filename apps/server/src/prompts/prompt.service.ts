@@ -23,13 +23,35 @@ import {
   resolvePromptTemplate,
 } from './prompt-layer.util.js';
 
+const readDefault = (name: string) =>
+  readFileSync(join(import.meta.dirname, 'defaults', name + '.md'), 'utf8');
+
 /** Built-in prompts, read once from `defaults/<kind>.md`. */
 export const DEFAULT_PROMPTS = Object.fromEntries(
-  PROMPT_KINDS.map((kind) => [
-    kind,
-    readFileSync(join(import.meta.dirname, 'defaults', `${kind}.md`), 'utf8'),
-  ]),
+  PROMPT_KINDS.map((kind) => [kind, readDefault(kind)]),
 ) as Record<PromptKind, string>;
+
+export type ReviewPhase = 'group' | 'verify' | 'report';
+
+/** Selects sections of the built-in template before any custom layers or values are applied. */
+const reviewDefaults = () => {
+  const full = DEFAULT_PROMPTS.review;
+  const work = full.indexOf('## How to work');
+  const skills = full.indexOf('{{#if skills.always}}');
+  const findings = full.indexOf('## Findings');
+  const style = full.indexOf('## Writing style');
+  if (work < 0 || skills <= work || findings <= skills || style <= findings)
+    return { group: full, verify: full, report: full };
+  const intro = full.slice(0, work);
+  const common = intro + readDefault('review-hybrid');
+  return {
+    group: common + '\n' + readDefault('review-group') + full.slice(skills),
+    verify: common + full.slice(skills),
+    report: intro + full.slice(skills, findings) + full.slice(style),
+  };
+};
+
+export const REVIEW_PHASE_DEFAULTS = reviewDefaults();
 
 /** Repo files that add to or replace each prompt, when the project allows it. */
 export const REPO_PROMPT_PATHS: Record<PromptKind, string> = {
@@ -187,11 +209,18 @@ export const renderPrompt = async (options: RenderPromptOptions) => {
     DEFAULT_PROMPTS[kind],
     layers,
   );
-  const prompt = renderTemplate(template, {
-    ...variables,
-    ...skillVariables(skills),
-  })
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
-  return { prompt, sources, skills };
+  const values = { ...variables, ...skillVariables(skills) };
+  const render = (body: string) =>
+    renderTemplate(body, values)
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+  const prompt = render(template);
+  const rendered: Partial<Record<ReviewPhase, string>> = {};
+  const reviewPhase = (phase: ReviewPhase) => {
+    if (kind !== 'review' || !sources.includes('default')) return prompt;
+    return (rendered[phase] ??= render(
+      resolvePromptTemplate(REVIEW_PHASE_DEFAULTS[phase], layers).template,
+    ));
+  };
+  return { prompt, sources, skills, reviewPhase };
 };
