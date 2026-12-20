@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.8.0](https://github.com/ars2062/mergewise/compare/@mergewise/server@0.7.0...@mergewise/server@0.8.0) (2026-12-20)
+
+
+### Features
+
+* **web:** redesign agent trace with grouped tool calls ([1a489d4](https://github.com/ars2062/mergewise/commit/1a489d4296c6d8d07bce16ed8204af7c523cfd9c))
+* **web:** redesign agent trace with grouped tool calls ([994c744](https://github.com/ars2062/mergewise/commit/994c744a742304331f0f55c8aa27b8f5f5db0c99))
+
 ## [0.7.0](https://github.com/ars2062/mergewise/compare/@mergewise/server@0.6.0...@mergewise/server@0.7.0) (2026-12-20)
 
 
