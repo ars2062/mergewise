@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.7.0](https://github.com/ars2062/mergewise/compare/@mergewise/server@0.6.0...@mergewise/server@0.7.0) (2026-12-20)
+
+
+### Features
+
+* **server:** continue partial reviews across merge request revisions ([741e6bf](https://github.com/ars2062/mergewise/commit/741e6bfbf5bb721a3498a8a8a0713edb7b985615))
+* **server:** isolate large review groups and protect verification budgets ([9de9d68](https://github.com/ars2062/mergewise/commit/9de9d68eb5dd0178d19e8114bc556743f110e399))
+* **server:** persist incremental findings and finalize resumable partial reviews ([94eb5f6](https://github.com/ars2062/mergewise/commit/94eb5f6790987932e1ba1ee7433f8409d55522e6))
+* **server:** preserve structured review progress across compaction and resume ([3e6c1c1](https://github.com/ars2062/mergewise/commit/3e6c1c1974384adbcc6e3c46891e56ccc311af11))
+* **server:** prevent repetitive review loops and preserve partial findings ([91d3c38](https://github.com/ars2062/mergewise/commit/91d3c383b245df748ee0a28f1665e241aa42c886))
+* **server:** prevent repetitive review loops with adaptive tool restrictions ([5b81a78](https://github.com/ars2062/mergewise/commit/5b81a788b1f643eccc1dece11f59ffb3f1836eaf))
+* **server:** track revision-scoped review coverage and validate group completion ([5227055](https://github.com/ars2062/mergewise/commit/5227055125f6da8a6186e3276e76818946854922))
+
+
+### Performance Improvements
+
+* **server:** compact review diffs while preserving source lines and anchors ([c7292b8](https://github.com/ars2062/mergewise/commit/c7292b85c5513df6554e4b0a92b8dbabf8382f99))
+* **server:** restrict review tools by phase and available evidence ([c8c6413](https://github.com/ars2062/mergewise/commit/c8c641308e59ca3dd78c129f46d7701e43b3c3d2))
+* **server:** reuse verified diff evidence across review groups ([7360810](https://github.com/ars2062/mergewise/commit/73608106a2f0b071d0f3d39df008cc448b3d8fbe))
+* **server:** tailor system prompts to review phases ([7c8c079](https://github.com/ars2062/mergewise/commit/7c8c0790e5fb2d0e9eb7f61cea1ab4472405d6cd))
+
 ## [0.6.0](https://github.com/ars2062/mergewise/compare/@mergewise/server@0.5.0...@mergewise/server@0.6.0) (2026-12-19)
 
 
