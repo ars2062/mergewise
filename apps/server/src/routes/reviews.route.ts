@@ -227,7 +227,7 @@ export const reviewsRoute = async (
           if (
             !r.checkpoint ||
             !r.progress ||
-            !['paused', 'exhausted'].includes(r.status)
+            !['paused', 'exhausted', 'partial'].includes(r.status)
           )
             return conflict('No saved run to resume.');
           if (mr.state !== 'opened' || mr.diffRefs.headSha !== r.headSha) {
@@ -274,6 +274,7 @@ export const reviewsRoute = async (
           if (!(await send(manager, job)))
             return conflict('A job is already waiting. Try again shortly.');
           r.status = 'queued';
+          r.finishedAt = null;
           r.error = null;
         }
       }
@@ -354,7 +355,7 @@ export const reviewsRoute = async (
       ),
       canCompact:
         review.jobType === 'review' &&
-        ['paused', 'exhausted'].includes(review.status) &&
+        ['paused', 'exhausted', 'partial'].includes(review.status) &&
         !!review.checkpoint &&
         canCompact(JSON.parse(review.checkpoint).snap),
       progress: review.progress,

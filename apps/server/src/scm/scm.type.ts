@@ -130,8 +130,12 @@ export type ScmProvider = {
   getMergeRequest(mr: MrRef): Promise<MergeRequest>;
   listChanges(mr: MrRef): Promise<FileChange[]>;
   listCommits(mr: MrRef): Promise<Commit[]>;
-  /** @returns Paths changed between two commits (new path for renames). */
-  compareFiles(projectId: string, from: string, to: string): Promise<string[]>;
+  /** @returns Changed paths, including both sides of renames, or null for incomplete comparisons. */
+  compareFiles(
+    projectId: string,
+    from: string,
+    to: string,
+  ): Promise<string[] | null>;
   updateMergeRequest(
     mr: MrRef,
     changes: { title?: string; description?: string },

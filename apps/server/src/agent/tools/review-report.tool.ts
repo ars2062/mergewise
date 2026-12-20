@@ -33,6 +33,7 @@ export type ReviewReportContext = {
   /** Fingerprints of comments the bot already made on this MR. */
   knownFingerprints: Set<string>;
   report: ReviewReport;
+  scope?: ReadonlySet<string>;
 };
 
 /**
@@ -64,6 +65,10 @@ export const createReviewReportTools = (context: ReviewReportContext) => {
         }
         const anchor: Anchor | null = path ? { path, line, oldLine } : null;
         if (anchor) {
+          if (context.scope && !context.scope.has(anchor.path))
+            return {
+              error: 'Use the current path of a file in this review scope.',
+            };
           const problem = checkAnchor(snapshot.changes, anchor);
           if (problem) return { error: problem };
         }
@@ -97,6 +102,8 @@ export const createReviewReportTools = (context: ReviewReportContext) => {
       inputSchema: z.object({
         summary: z
           .string()
+          .trim()
+          .min(1)
           .max(500)
           .describe('One line on what the MR does and how it looks.'),
       }),

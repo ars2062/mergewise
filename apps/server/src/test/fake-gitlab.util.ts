@@ -11,6 +11,9 @@ export type FakeGitlabOptions = {
   /** Head SHAs returned by successive MR reads; the last one repeats. */
   heads?: string[];
   diff?: string;
+  comparison?: string[] | null;
+  extraDiffs?: { path: string; diff: string; isNew?: boolean }[];
+  files?: Record<string, string>;
   isDraft?: boolean;
   labels?: string[];
   title?: string;
@@ -74,6 +77,11 @@ export const stubFakeGitlab = (options: FakeGitlabOptions = {}) => {
     calls.push({ method, path, query: url.searchParams, body });
     const route = `${method} ${path}`;
     const id = () => nextId++;
+    const file =
+      /^GET \/api\/v4\/projects\/3\/repository\/files\/(.+)\/raw$/.exec(route);
+    if (file && options.files && Object.hasOwn(options.files, file[1])) {
+      return new Response(options.files[file[1]]);
+    }
 
     if (route === `GET ${MR}`) {
       const head = heads.length > 1 ? heads.shift()! : heads[0];
@@ -101,6 +109,14 @@ export const stubFakeGitlab = (options: FakeGitlabOptions = {}) => {
           renamed_file: false,
           diff: options.diff ?? FAKE_DIFF,
         },
+        ...(options.extraDiffs ?? []).map(({ path, diff, isNew }) => ({
+          old_path: path,
+          new_path: path,
+          new_file: isNew ?? true,
+          deleted_file: false,
+          renamed_file: false,
+          diff,
+        })),
       ]);
     }
     if (route === `GET ${MR}/commits`) {
@@ -124,8 +140,15 @@ export const stubFakeGitlab = (options: FakeGitlabOptions = {}) => {
     }
     if (route === `PUT ${MR}`) return Response.json({});
     if (route === 'GET /api/v4/projects/3/repository/compare') {
-      return Response.json({ diffs: [{ new_path: 'src/a.ts' }] });
+      if (options.comparison === null)
+        return new Response(null, { status: 404 });
+      return Response.json({
+        diffs: (options.comparison ?? ['src/a.ts']).map((new_path) => ({
+          new_path,
+        })),
+      });
     }
+    if (route === 'GET /api/v4/projects/3/search') return Response.json([]);
     return new Response('{"message":"404 Not found"}', { status: 404 });
   });
 

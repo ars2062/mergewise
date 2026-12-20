@@ -71,7 +71,7 @@ describe('checkAnchor', () => {
       /not changed in this MR/,
     );
     expect(checkAnchor(changes, { path: 'src/a.ts', line: 9 })).toMatch(
-      /line 9 of src\/a.ts is not in the diff/,
+      /line 9 of src\/a.ts is not in the diff.*[+]N.*M:N.*line N.*-N.*oldLine N/,
     );
     expect(checkAnchor(changes, { path: 'src/a.ts' })).toMatch(
       /needs line or oldLine/,

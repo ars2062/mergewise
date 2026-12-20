@@ -13,16 +13,16 @@ The webhook answer never waits for the model. Jobs run in a queue inside the sam
 
 ## Triggers
 
-| Event                                                                        | What happens                                                                          |
-| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| MR opened or reopened                                                        | Full review, unless it's a draft or has the skip label (`skip-ai-review`)             |
-| New commits pushed                                                           | Follow-up review of the files that changed, plus a re-check of the bot's open threads |
-| Draft marked ready                                                           | Full review                                                                           |
-| Title contains `ai-auto-subject`, description contains `ai-auto-description` | Autofill runs first, then the review, so it sees the new text                         |
-| Reply in a thread the bot started                                            | Thread reply                                                                          |
-| Comment `/ai-review` or `/ai-review review`                                  | Full review, even of a draft or an already reviewed head                              |
-| Comment `/ai-review describe`                                                | Rewrites the generated part of the description                                        |
-| Comment `/ai-review ask <question>`                                          | Answer in the same thread                                                             |
+| Event                                                                        | What happens                                                              |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| MR opened or reopened                                                        | Full review, unless it's a draft or has the skip label (`skip-ai-review`) |
+| New commits pushed                                                           | Follow-up review of changed, unfinished and affected files                |
+| Draft marked ready                                                           | Full review                                                               |
+| Title contains `ai-auto-subject`, description contains `ai-auto-description` | Autofill runs first, then the review, so it sees the new text             |
+| Reply in a thread the bot started                                            | Thread reply                                                              |
+| Comment `/ai-review` or `/ai-review review`                                  | Full review, even of a draft or an already reviewed head                  |
+| Comment `/ai-review describe`                                                | Rewrites the generated part of the description                            |
+| Comment `/ai-review ask <question>`                                          | Answer in the same thread                                                 |
 
 Explicit commands also work when posted by the account used for the GitLab connection, so you can use your own token and request reviews from the same account. Other comments and MR edits from that account are ignored to prevent automatic replies from triggering more work. System notes and commands on closed MRs are ignored. Markers, the skip label and the command prefix are [per project](/configuration/project-settings).
 
@@ -86,7 +86,19 @@ Open **Projects → your project → Merge requests** to see open GitLab MRs. Ma
 
 Open the latest run to see tokens, steps and active time. **Pause after step** lets the current model step finish. **Resume** uses the last saved checkpoint, including after a server restart. Time spent paused does not count. Project pause blocks new runs and resumes.
 
-**Compact & resume** appears on paused reviews with older file, diff or search results to trim. It works even when automatic compaction is off. A summary can use one model turn. For large manual requests, the model may receive excerpts from each read. If the summary cannot fit or fails, Mergewise trims the results without notes. Findings and the full trace remain available. The run shows the last estimated change in history size.
+For large changes, Mergewise reviews groups of files in separate conversations. Each group gets a share of the project limits. After every group has had a turn, unused capacity can go to unfinished work. Mergewise reserves time, steps and tokens to check interactions between groups and write the report. An interrupted comparison leaves the review partial even when every file was checked.
+
+During the comparison, the reviewer can request short excerpts from diffs it inspected on this revision. Each excerpt shows numbered lines, the group completion step and how many lines were omitted. The reviewer can request another location, read the current file or open the full diff. A group summary alone cannot satisfy the comparison check.
+
+A **Partial review** means the reviewer ran out of budget, stopped making progress or ended before it confirmed all changes and submitted a summary. Open the run to see unchecked files. Zero comments on a partial review leave those changes unverified.
+
+Mergewise saves accepted findings after each step. When a partial review ends, approval projects show the findings in the inbox. Draft and publish projects send them to GitLab. Dry runs keep them in Mergewise. If budget remains, choose **Resume** to continue on the same revision. Previously posted comments count toward the run’s limit, and dismissed findings stay dismissed.
+
+On a new push, Mergewise keeps completed groups whose files and recorded dependencies are unchanged. It checks unfinished files, new changes, affected groups and pending findings against the new revision. If the base changes or GitLab cannot reliably compare revisions, Mergewise reviews the whole merge request.
+
+**Compact & resume** appears on paused or partial reviews with older file, diff or search results to trim. It works even when automatic compaction is off. A summary can use one model turn. For large manual requests, the model may receive excerpts from each read. The run shows the last estimated change in history size.
+
+After compaction or resume, Mergewise tells the reviewer which groups are complete, which files still need review, which lines it inspected, and which findings and open questions it recorded. This progress survives even if the summary fails. The reviewer can retrieve exact lines again when needed. The full trace remains available.
 
 If the provider reports a context overflow and a saved review has removable results, Mergewise pauses it. Manual compaction can then trim even the newest batch. Used tokens still count. Admins can select **Compact saved context before continuing** when raising limits.
 

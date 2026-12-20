@@ -2,6 +2,7 @@ import {
   isSubscriptionProvider,
   type ProjectConfig,
   projectConfigSchema,
+  type ReviewCoverage,
 } from '@mergewise/shared';
 import type { FastifyBaseLogger } from 'fastify';
 import type { DataSource, EntityManager } from 'typeorm';
@@ -15,6 +16,7 @@ import {
 } from '../agent/agent.service.js';
 import { canCompact } from '../agent/compact-review.util.js';
 import { redactMemoryTrace } from '../agent/model-input.util.js';
+import { FINALIZE_AFTER } from '../agent/review-loop.util.js';
 import type { AiProvider } from '../db/entities/ai-provider.entity.js';
 import { Project } from '../db/entities/project.entity.js';
 import { Review } from '../db/entities/review.entity.js';
@@ -27,6 +29,9 @@ import {
   type ScmProvider,
 } from '../scm/index.js';
 import type { JobName } from './job.type.js';
+import type { Capacity } from './review-plan.util.js';
+
+export class PartialReviewError extends Error {}
 
 export type JobDeps = {
   context?: JobContext;
@@ -125,7 +130,11 @@ export const startJobRun = async (
     throw new Error(error);
   };
   const agent = async (
-    options: RunAgentOptions,
+    options: RunAgentOptions & {
+      allowance?: Capacity;
+      recordCoverage?: (records: AgentStepRecord[]) => ReviewCoverage;
+      saveFindings?: (manager: EntityManager) => Promise<void>;
+    },
     state: Record<string, object>,
     phase = 'main',
     last = true,
@@ -150,6 +159,7 @@ export const startJobRun = async (
       input = run.inputTokens,
       output = run.outputTokens,
       start = Date.now();
+    const allowance = options.allowance;
     const save = async (
       snap?: Snapshot,
       usage = { inputTokens: 0, outputTokens: 0 },
@@ -157,6 +167,12 @@ export const startJobRun = async (
       records: AgentStepRecord[] = [],
     ) => {
       if (snap) cp.snap = snap;
+      if (options.recordCoverage)
+        progress.coverage = options.recordCoverage(records);
+      const stalled =
+        records.length > 0 &&
+        (progress.coverage?.stalledSteps ?? 0) >= FINALIZE_AFTER;
+      if (stalled && snap) snap.done = false;
       if (snap?.compaction) progress.lastCompaction = snap.compaction;
       run.checkpoint = JSON.stringify(cp);
       run.inputTokens = input + usage.inputTokens;
@@ -171,6 +187,7 @@ export const startJobRun = async (
       );
       await dataSource.transaction(async (manager) => {
         await recordSteps(records, manager);
+        await options.saveFindings?.(manager);
         await manager.update(Review, run.id, {
           checkpoint: run.checkpoint,
           progress,
@@ -179,14 +196,30 @@ export const startJobRun = async (
           costUsd: run.costUsd,
         });
       });
-      if (run.inputTokens + run.outputTokens >= progress.maxTotalTokens)
-        await stop('exhausted', 'Token budget used up');
-      if (progress.elapsed >= progress.timeoutMinutes * 60000)
-        await stop('exhausted', 'Time budget used up');
-      if (progress.steps >= progress.maxSteps && !(last && cp.snap?.done))
-        await stop('exhausted', 'Step budget used up');
       if (await reviews.existsBy({ id: run.id, status: 'pausing' }))
         await stop('paused', 'Paused by request');
+      if (stalled && !allowance)
+        throw new PartialReviewError(
+          'Review stalled after repeated steps without new evidence.',
+        );
+      if (
+        allowance &&
+        (stalled ||
+          count >= allowance.steps ||
+          usage.inputTokens + usage.outputTokens >= allowance.tokens)
+      )
+        throw new AgentBudgetError('Phase allowance reached');
+      if (last && cp.snap?.done && fields.jobType === 'review') return;
+      const exhausted = async (reason: string) => {
+        if (fields.jobType === 'review') throw new PartialReviewError(reason);
+        await stop('exhausted', reason);
+      };
+      if (run.inputTokens + run.outputTokens >= progress.maxTotalTokens)
+        await exhausted('Token budget used up');
+      if (progress.elapsed >= progress.timeoutMinutes * 60000)
+        await exhausted('Time budget used up');
+      if (progress.steps >= progress.maxSteps && !(last && cp.snap?.done))
+        await exhausted('Step budget used up');
     };
     await save();
     let text = cp.snap?.text ?? '';
@@ -199,9 +232,18 @@ export const startJobRun = async (
           save,
           budget: {
             reviewCompactAtTokens: options.budget.reviewCompactAtTokens,
-            maxSteps: progress.maxSteps - base.steps,
-            maxTotalTokens: progress.maxTotalTokens - input - output,
-            timeoutMs: progress.timeoutMinutes * 60000 - progress.elapsed,
+            maxSteps: Math.min(
+              allowance?.steps ?? Infinity,
+              progress.maxSteps - base.steps,
+            ),
+            maxTotalTokens: Math.min(
+              allowance?.tokens ?? Infinity,
+              progress.maxTotalTokens - input - output,
+            ),
+            timeoutMs: Math.min(
+              allowance?.ms ?? Infinity,
+              progress.timeoutMinutes * 60000 - progress.elapsed,
+            ),
           },
         });
         text = result.text;
@@ -224,8 +266,22 @@ export const startJobRun = async (
           );
         }
         if (e instanceof AgentBudgetError) {
+          if (allowance) {
+            progress.elapsed = base.elapsed + Date.now() - start;
+            await reviews.update(run.id, { progress });
+            return {
+              usage: {
+                inputTokens: run.inputTokens,
+                outputTokens: run.outputTokens,
+              },
+              text,
+              steps: progress.steps,
+            };
+          }
           progress.elapsed = progress.timeoutMinutes * 60000;
           await reviews.update(run.id, { progress });
+          if (fields.jobType === 'review')
+            throw new PartialReviewError(e.message);
           await stop('exhausted', e.message);
         }
         throw e;
@@ -288,6 +344,7 @@ export const startJobRun = async (
   return {
     run,
     agent,
+    checkpoint: cp,
     recordSteps,
     isStopped: () => stopped,
     deliver: async (key: string, write: () => Promise<unknown>) => {
@@ -312,10 +369,25 @@ export const startJobRun = async (
       beforeFinish?: (manager: EntityManager) => Promise<void>,
     ) => {
       if (stopped) return Promise.resolve(run);
+      const partial = changes.status === 'partial';
+      if (partial && cp.state?.schedule) {
+        delete cp.state.schedule;
+        delete cp.phase;
+        delete cp.snap;
+      }
+      if (partial && cp.snap) {
+        cp.snap.done = false;
+        if (cp.snap.messages.at(-1)?.role === 'assistant')
+          cp.snap.messages.push({
+            role: 'user',
+            content:
+              'Continue the unfinished review and submit the result through the review tools.',
+          });
+      }
       const done = {
         ...run,
         ...changes,
-        checkpoint: null,
+        checkpoint: partial ? JSON.stringify(cp) : null,
         inputTokens: run.inputTokens,
         outputTokens: run.outputTokens,
       };

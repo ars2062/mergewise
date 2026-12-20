@@ -22,6 +22,7 @@ import { createTestApp, type TestApp } from '../test/app.util.js';
 import { fakeDiscussion, stubFakeGitlab } from '../test/fake-gitlab.util.js';
 import { createJobFixtures } from '../test/job.util.js';
 import {
+  reviewCompletion,
   type ScriptedCall,
   scriptedModel,
 } from '../test/scripted-model.util.js';
@@ -42,10 +43,6 @@ const content = {
   paths: ['src/a.ts'],
 };
 const propose: ScriptedCall = { tool: 'propose_memory', input: content };
-const finish: ScriptedCall = {
-  tool: 'finish_review',
-  input: { summary: 'Reviewed with project knowledge.' },
-};
 
 describe('memory in review and thread jobs', () => {
   let t: TestApp;
@@ -117,7 +114,7 @@ describe('memory in review and thread jobs', () => {
           },
         },
       ],
-      [finish],
+      ...reviewCompletion,
     ]);
     await run();
     const review = await latest();
@@ -175,7 +172,7 @@ describe('memory in review and thread jobs', () => {
         tool: 'read_memory',
         input: { id: entry.id },
       })),
-      [finish],
+      ...reviewCompletion,
     ]);
     await run();
     expect((await latest())?.status).toBe('completed');
@@ -200,7 +197,7 @@ describe('memory in review and thread jobs', () => {
           tool: 'propose_memory',
           input: { ...content, title: `Lesson ${index}` },
         })),
-        [finish],
+        ...reviewCompletion,
       ]);
     model.current = script();
     await run();
@@ -218,7 +215,7 @@ describe('memory in review and thread jobs', () => {
   it('traces dry-run proposals without saving knowledge or posting to GitLab', async () => {
     await configure({ memoryEnabled: true, dryRun: true });
     const gitlab = stubFakeGitlab();
-    model.current = scriptedModel([[propose], [finish]]);
+    model.current = scriptedModel([[propose], ...reviewCompletion]);
     await run();
     expect((await latest())?.status).toBe('completed');
     expect(await entries()).toEqual([]);
@@ -230,13 +227,13 @@ describe('memory in review and thread jobs', () => {
 
   it('does not save proposals for superseded or failed reviews', async () => {
     stubFakeGitlab({ heads: ['head1', 'head2'] });
-    model.current = scriptedModel([[propose], [finish]]);
+    model.current = scriptedModel([[propose], ...reviewCompletion]);
     await run();
     expect((await latest())?.status).toBe('superseded');
     expect(await entries()).toEqual([]);
     vi.unstubAllGlobals();
     const gitlab = stubFakeGitlab();
-    model.current = scriptedModel([[propose], [finish]]);
+    model.current = scriptedModel([[propose], ...reviewCompletion]);
     const originalFetch = globalThis.fetch;
     let reads = 0;
     vi.stubGlobal('fetch', async (input: URL, init?: RequestInit) => {
@@ -259,7 +256,7 @@ describe('memory in review and thread jobs', () => {
     );
     try {
       stubFakeGitlab();
-      model.current = scriptedModel([[propose], [finish]]);
+      model.current = scriptedModel([[propose], ...reviewCompletion]);
       await run();
       expect(await latest()).toMatchObject({
         status: 'failed',
@@ -285,7 +282,7 @@ describe('memory in review and thread jobs', () => {
     stubFakeGitlab();
     model.current = scriptedModel([
       [{ tool: 'read_memory', input: { id: entry.id } }],
-      [finish],
+      ...reviewCompletion,
     ]);
     await run();
     expect(
@@ -307,7 +304,7 @@ describe('memory in review and thread jobs', () => {
           input: { id: '00000000-0000-4000-8000-000000000001' },
         },
       ],
-      [finish],
+      ...reviewCompletion,
     ]);
     await run();
     expect(await latest()).toMatchObject({

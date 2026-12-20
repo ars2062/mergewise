@@ -23,6 +23,7 @@ export type ReviewStatus =
   | 'pausing'
   | 'paused'
   | 'exhausted'
+  | 'partial'
   | 'running'
   | 'completed'
   | 'failed'
@@ -48,6 +49,7 @@ export type FindingDto = {
 };
 
 export type InboxReviewDto = {
+  isPartial: boolean;
   id: string;
   project: { id: string; pathWithNamespace: string };
   mrIid: number;
@@ -91,6 +93,7 @@ export const REVIEW_STATUSES = [
   'pausing',
   'paused',
   'exhausted',
+  'partial',
   'running',
   'completed',
   'failed',
@@ -213,7 +216,25 @@ export const limitsSchema = z.object({
   timeoutMinutes: z.number().int().min(1).max(60),
 });
 export type RunLimits = z.infer<typeof limitsSchema>;
+export type ReviewGroup = { files: string[]; dependencies?: string[] };
+export type ReviewCoverage = {
+  crossGroupPending?: boolean;
+  carriedGroups?: ReviewGroup[];
+  uncheckedFiles?: string[];
+  stalledSteps?: number;
+  headSha: string;
+  baseSha: string;
+  inspections: {
+    path: string;
+    diffRead: boolean;
+    ranges: { start: number; end: number }[];
+    totalLines?: number;
+  }[];
+  groups: (ReviewGroup & { stepNumber: number })[];
+};
+
 export type RunProgress = RunLimits & {
+  coverage?: ReviewCoverage;
   steps: number;
   elapsed: number;
   lastCompaction?: { before: number; after: number; summarized: boolean };

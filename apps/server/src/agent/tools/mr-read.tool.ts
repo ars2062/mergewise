@@ -9,12 +9,20 @@ import type {
   ScmProvider,
 } from '../../scm/index.js';
 import { parseUnifiedDiff } from '../../scm/index.js';
-import { formatDiff, numberLines, wrapUntrusted } from '../model-input.util.js';
+import {
+  DIFF_ANCHORS,
+  formatDiff,
+  numberLines,
+  wrapUntrusted,
+} from '../model-input.util.js';
+import type { visibleReads } from '../review-loop.util.js';
 
 const MAX_FILE_LINES = 400;
 const MAX_NOTE_CHARS = 1_500;
 
 export type MrReadContext = {
+  reviewScope?: ReadonlySet<string>;
+  visible?: () => ReturnType<typeof visibleReads>;
   scm: ScmProvider;
   mrRef: MrRef;
   mr: MergeRequest;
@@ -63,7 +71,7 @@ export const createMrReadTools = (context: MrReadContext) => {
 
     list_changed_files: tool({
       description:
-        'Files changed by the MR with their status and size. When the review is incremental, `isNewSinceLastReview` marks files touched since the last review.',
+        'Files changed by the MR with their status and size. On follow-ups, needsReview includes outstanding work, changed files and affected groups.',
       inputSchema: z.object({}),
       execute: async () =>
         snapshot.changes.map((change) => {
@@ -75,6 +83,9 @@ export const createMrReadTools = (context: MrReadContext) => {
             added: lines.filter((l) => l.kind === 'added').length,
             removed: lines.filter((l) => l.kind === 'removed').length,
             ...(change.isTooLarge && { isTooLarge: true }),
+            ...(context.reviewScope && {
+              needsReview: context.reviewScope.has(change.newPath),
+            }),
             ...(changedSinceLastReview && {
               isNewSinceLastReview: changedSinceLastReview.includes(
                 change.newPath,
@@ -86,13 +97,21 @@ export const createMrReadTools = (context: MrReadContext) => {
 
     get_file_diff: tool({
       description:
-        'The diff of one changed file. Each line shows: old line number, new line number, +/-/space, text. Anchor findings to these numbers.',
+        'The diff of one changed file. A space separates each prefix from the source line. ' +
+        DIFF_ANCHORS,
       inputSchema: z.object({ path: z.string() }),
       execute: async ({ path }) => {
         const change = snapshot.changes.find(
           (c) => c.newPath === path || c.oldPath === path,
         );
         if (!change) return { error: `${path} is not changed in this MR.` };
+        if (context.visible?.().diffs.has(path))
+          return {
+            alreadyRead: true,
+            path,
+            message:
+              'Use the earlier get_file_diff result in this conversation.',
+          };
         if (change.isTooLarge) {
           return {
             error: `The diff of ${path} is too large to show. Use read_file instead.`,
@@ -113,15 +132,22 @@ export const createMrReadTools = (context: MrReadContext) => {
         endLine: z.number().int().min(1).optional(),
       }),
       execute: async ({ path, startLine, endLine }) => {
+        const limit = Math.min(
+          endLine ?? Infinity,
+          startLine + MAX_FILE_LINES - 1,
+        );
+        if (context.visible?.().covers(path, startLine, limit))
+          return {
+            alreadyRead: true,
+            path,
+            message:
+              'These lines are already in the conversation. Use the earlier read_file results.',
+          };
         const text = await scm.getFile(mrRef.projectId, path, headSha);
         if (text === null)
           return { error: `${path} does not exist at the MR head.` };
         const totalLines = text.split('\n').length;
-        const end = Math.min(
-          endLine ?? totalLines,
-          startLine + MAX_FILE_LINES - 1,
-          totalLines,
-        );
+        const end = Math.min(limit, totalLines);
         return {
           path,
           totalLines,
@@ -139,6 +165,11 @@ export const createMrReadTools = (context: MrReadContext) => {
         'Searches the repository at the MR head for text. Use it to find how the codebase already does something.',
       inputSchema: z.object({ query: z.string().min(2).max(200) }),
       execute: async ({ query }) => {
+        if (context.visible?.().queries.has(query))
+          return {
+            alreadyRead: true,
+            message: 'Use the earlier search_code results for this query.',
+          };
         const hits = await scm.searchCode(mrRef.projectId, query, headSha);
         return hits.map((hit) => ({
           path: hit.path,

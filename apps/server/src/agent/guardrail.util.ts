@@ -8,6 +8,7 @@ import {
   findDiffLine,
   parseUnifiedDiff,
 } from '../scm/index.js';
+import { DIFF_ANCHORS } from './model-input.util.js';
 
 const TAGGED = /^\s*([a-z]+):\s*([\s\S]*)$/i;
 
@@ -68,7 +69,7 @@ export const checkAnchor = (changes: FileChange[], anchor: Anchor) => {
       anchor.line === undefined
         ? `old line ${anchor.oldLine}`
         : `line ${anchor.line}`;
-    return `${which} of ${anchor.path} is not in the diff. Use a line number shown by get_file_diff: the right column (line) for added or unchanged lines, the left (oldLine) for deleted ones.`;
+    return `${which} of ${anchor.path} is not in the diff. Check get_file_diff. ${DIFF_ANCHORS}`;
   }
   return null;
 };

@@ -3,6 +3,7 @@ import {
   hasToolCall,
   type LanguageModel,
   type ToolSet,
+  wrapLanguageModel,
 } from 'ai';
 
 import { compactReview } from './compact-review.util.js';
@@ -33,6 +34,15 @@ export type Snapshot = {
   text: string;
 };
 export type RunAgentOptions = {
+  prepareReviewStep?: (
+    messages: import('ai').ModelMessage[],
+    system: string,
+    recovering: boolean,
+  ) =>
+    | { system: string; activeTools?: string[]; toolChoice?: 'required' }
+    | undefined;
+  protectAllowance?: boolean;
+  reportingOnly?: boolean;
   snapshot?: Snapshot;
   offset?: number;
   save?: (
@@ -71,7 +81,9 @@ export const runAgent = async (options: RunAgentOptions) => {
     { role: 'user' as const, content: prompt },
   ];
   let transcript = [...history];
+  let recovering = !!options.snapshot;
   const prior = options.offset ?? 0;
+  const started = Date.now();
   const controller = new AbortController();
   let saveError: unknown;
   const timer = setTimeout(
@@ -88,17 +100,59 @@ export const runAgent = async (options: RunAgentOptions) => {
 
   try {
     const result = await generateText({
-      model,
+      model:
+        options.protectAllowance &&
+        typeof model !== 'string' &&
+        model.specificationVersion === 'v4'
+          ? wrapLanguageModel({
+              model,
+              middleware: {
+                transformParams: async ({ params }) => {
+                  const input = Math.ceil(
+                    Buffer.byteLength(
+                      JSON.stringify([params.prompt, params.tools]),
+                    ) / 3,
+                  );
+                  const remaining =
+                    budget.maxTotalTokens -
+                    usage.inputTokens -
+                    usage.outputTokens -
+                    input;
+                  if (remaining < 128)
+                    throw new AgentBudgetError(
+                      'Insufficient phase budget for the next request.',
+                    );
+                  return {
+                    ...params,
+                    maxOutputTokens: Math.min(
+                      remaining,
+                      params.maxOutputTokens ?? 4096,
+                    ),
+                  };
+                },
+              },
+            })
+          : model,
       system: options.snapshot?.system ?? system,
       messages: history,
       tools,
       toolChoice: options.requireStopTool ? 'required' : undefined,
       prepareStep: async ({ steps, messages }) => {
+        const remaining =
+          budget.maxTotalTokens - usage.inputTokens - usage.outputTokens;
+        const lastInput = steps.at(-1)?.usage.inputTokens ?? 0;
+        const needsReporting = () =>
+          !!options.prepareReviewStep &&
+          (stepNumber + 1 >= budget.maxSteps ||
+            budget.maxTotalTokens - usage.inputTokens - usage.outputTokens <=
+              Math.max(budget.maxTotalTokens * 0.1, lastInput * 2) ||
+            Date.now() - started >= budget.timeoutMs * 0.9);
         const force = !!options.snapshot?.forceCompact && stepNumber === 0;
         const compacted =
           force || budget.reviewCompactAtTokens
             ? await compactReview({
                 messages,
+                hasCoverage: !!options.prepareReviewStep,
                 threshold: budget.reviewCompactAtTokens || 32000,
                 force,
                 includeLatest: force && options.snapshot?.contextFull,
@@ -106,14 +160,13 @@ export const runAgent = async (options: RunAgentOptions) => {
                 model,
                 signal: controller.signal,
                 remainingTokens:
-                  stepNumber + 1 < budget.maxSteps
-                    ? budget.maxTotalTokens -
-                      usage.inputTokens -
-                      usage.outputTokens
+                  !needsReporting() && stepNumber + 1 < budget.maxSteps
+                    ? remaining
                     : 0,
               })
             : undefined;
         if (compacted) {
+          recovering = true;
           transcript = [...compacted.messages];
           if (compacted.usage) {
             stepNumber++;
@@ -137,8 +190,34 @@ export const runAgent = async (options: RunAgentOptions) => {
               'Token budget used up during compaction',
             );
         }
+        const baseSystem = options.snapshot?.system ?? system;
+        const prepared = options.prepareReviewStep?.(
+          compacted?.messages ?? messages,
+          baseSystem,
+          recovering,
+        );
+        const reportingTools = [
+          'add_finding',
+          'complete_review_task',
+          'finish_review',
+        ].filter(
+          (name) =>
+            !prepared?.activeTools || prepared.activeTools.includes(name),
+        );
         return {
           messages: compacted?.messages,
+          ...prepared,
+          ...(needsReporting() &&
+            !options.reportingOnly && {
+              system:
+                (prepared?.system ?? baseSystem) +
+                (reportingTools.includes('complete_review_task')
+                  ? '\n\nReporting budget reached. Submit verified findings and completed groups now.'
+                  : '\n\nReporting budget reached. Submit verified findings now.') +
+                ' Call finish_review with a concise summary, including any unchecked work. Do not invent findings.',
+              activeTools: reportingTools,
+              toolChoice: 'required' as const,
+            }),
           ...(options.requireStopTool &&
             stepNumber >= budget.maxSteps - 1 && {
               activeTools: stopTools,

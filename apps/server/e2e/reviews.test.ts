@@ -130,6 +130,40 @@ test('review details show findings, thread outcomes, and refused agent calls', a
   await expect(page.getByText(/Anchor is outside the diff/)).toBeVisible();
 });
 
+test('partial reviews show outstanding work and require more steps when depleted', async ({
+  page,
+  admin,
+}) => {
+  const project = await createProject(admin);
+  const id = await seedReview(project.id, 'partial');
+  const progress = {
+    maxSteps: 5,
+    maxTotalTokens: 10000,
+    timeoutMinutes: 10,
+    steps: 3,
+    elapsed: 1000,
+    coverage: { uncheckedFiles: ['src/pending.ts'] },
+  };
+  await query('UPDATE reviews SET progress=$1 WHERE id=$2', [
+    JSON.stringify(progress),
+    id,
+  ]);
+  await page.goto('/reviews/' + id);
+  await expect(page.getByText('Partial review', { exact: true })).toBeVisible();
+  await expect(page.getByText('src/pending.ts')).toBeVisible();
+  const resume = page.getByRole('button', { name: 'Resume', exact: true });
+  await expect(resume).toBeVisible();
+  await query('UPDATE reviews SET progress=$1 WHERE id=$2', [
+    JSON.stringify({ ...progress, steps: 5 }),
+    id,
+  ]);
+  await page.reload();
+  await expect(
+    page.getByRole('button', { name: 'Update limits and continue' }),
+  ).toBeDisabled();
+  await expect(resume).toHaveCount(0);
+});
+
 test('project MRs link to exhausted run controls', async ({ page, admin }) => {
   const project = await createProject(admin);
   const id = await seedReview(project.id, 'exhausted');

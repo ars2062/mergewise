@@ -87,6 +87,11 @@ export const InboxReview = (props: InboxReviewProps) => {
       <Stack>
         <Group justify="space-between" align="flex-start">
           <Stack gap={0}>
+            {review.isPartial && (
+              <Text c="orange" size="sm">
+                Partial review
+              </Text>
+            )}
             <Anchor href={review.mrWebUrl} target="_blank" fw={600}>
               !{review.mrIid} {review.mrTitle}
             </Anchor>

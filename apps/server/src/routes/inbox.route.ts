@@ -55,7 +55,7 @@ export const inboxRoute = async (
           jobType: 'review',
           deliveryMode: 'approval',
           isDryRun: false,
-          status: 'completed',
+          status: In(['completed', 'partial']),
         },
         relations: { project: true },
         order: { createdAt: 'DESC' },
@@ -81,6 +81,7 @@ export const inboxRoute = async (
         : [];
       return [...latest.values()]
         .map((review) => ({
+          isPartial: review.status === 'partial',
           id: review.id,
           project: {
             id: review.project.id,
@@ -105,7 +106,10 @@ export const inboxRoute = async (
     async (request, reply) => {
       const { id } = idParamsSchema.parse(request.params);
       const body = updateFindingBodySchema.parse(request.body);
-      const finding = await findings.findOneBy({ id });
+      const finding = await findings.findOneBy({
+        id,
+        review: { status: In(['completed', 'partial']) },
+      });
       if (!finding)
         return reply.code(404).send({ message: 'Finding not found' });
       if (finding.state !== 'pending' && finding.state !== 'rejected') {
@@ -128,6 +132,10 @@ export const inboxRoute = async (
         relations: { project: { scmConnection: true } },
       });
       if (!review) return reply.code(404).send({ message: 'Review not found' });
+      if (review.isDryRun || !['completed', 'partial'].includes(review.status))
+        return reply.code(409).send({
+          message: 'Only finalized, non-dry reviews can post findings.',
+        });
       const chosen = await findings.findBy({
         id: In(body.findingIds),
         reviewId: review.id,

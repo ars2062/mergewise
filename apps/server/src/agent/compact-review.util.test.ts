@@ -147,3 +147,118 @@ it.each([true, false])(
     }
   },
 );
+
+it('prunes compacted read pairs but preserves mixed batches and the newest evidence', async () => {
+  const model = scriptedModel([
+    [{ tool: 'read_file', input: { path: 'one' } }],
+    [
+      { tool: 'read_file', input: { path: 'two' } },
+      { tool: 'report', input: {} },
+    ],
+    [{ tool: 'read_file', input: { path: 'three' } }],
+    [{ tool: 'finish', input: {} }],
+  ]);
+  const snapshots: Snapshot[] = [];
+  const report = tool({
+    inputSchema: z.object({}),
+    execute: async () => ({ recorded: true }),
+  });
+  await runAgent({
+    model,
+    system: 'Review',
+    prompt: 'Start',
+    tools: {
+      read_file: tool({
+        inputSchema: z.object({ path: z.string() }),
+        execute: async ({ path }) => ({ path, content: path.repeat(3000) }),
+      }),
+      report,
+      finish: report,
+    },
+    prepareReviewStep: (_, system, recovering) => ({
+      system: recovering ? system + ' with saved coverage' : system,
+    }),
+    stopTools: ['finish'],
+    budget: {
+      maxSteps: 8,
+      maxTotalTokens: 100000,
+      timeoutMs: 5000,
+      reviewCompactAtTokens: 1,
+    },
+    onStep: async () => {},
+    save: async (snap) => {
+      snapshots.push(snap);
+    },
+  });
+  const last = JSON.stringify(model.doGenerateCalls.at(-1)?.prompt);
+  expect(last).toContain('with saved coverage');
+  expect(last).not.toContain('call-1');
+  expect(last).not.toContain('two'.repeat(100));
+  expect(last).toContain('three'.repeat(100));
+  expect(last).toContain('recorded');
+  const saved = snapshots.at(-1)!;
+  expect(saved.system).toBe('Review');
+  const pairs = saved.messages.flatMap((message) =>
+    message.role === 'assistant' || message.role === 'tool'
+      ? typeof message.content === 'string'
+        ? []
+        : message.content.flatMap((part) =>
+            'toolCallId' in part ? [part.toolCallId] : [],
+          )
+      : [],
+  );
+  expect(pairs.sort()).toEqual([
+    'call-2',
+    'call-2',
+    'call-3',
+    'call-3',
+    'call-4',
+    'call-4',
+    'call-5',
+    'call-5',
+  ]);
+});
+
+it('retains search locations when snippets are compacted without a summary', async () => {
+  const model = scriptedModel([
+    [{ tool: 'search_code', input: { query: 'example' } }],
+    [{ tool: 'inspect', input: {} }],
+    [{ tool: 'finish', input: {} }],
+  ]);
+  const inspect = tool({
+    inputSchema: z.object({}),
+    execute: async () => ({ ok: true }),
+  });
+  await runAgent({
+    model,
+    system: 'Review',
+    prompt: 'Start',
+    tools: {
+      search_code: tool({
+        inputSchema: z.object({ query: z.string() }),
+        execute: async () => [
+          {
+            path: 'src/other.ts',
+            startLine: 42,
+            snippet: 'large snippet'.repeat(500),
+          },
+        ],
+      }),
+      inspect,
+      finish: inspect,
+    },
+    stopTools: ['finish'],
+    budget: {
+      maxSteps: 5,
+      maxTotalTokens: 100000,
+      timeoutMs: 5000,
+      reviewCompactAtTokens: 1,
+    },
+    onStep: async () => {},
+  });
+  const last = JSON.stringify(model.doGenerateCalls.at(-1)?.prompt);
+  expect(last).toContain('search locations');
+  expect(last).toContain('src/other.ts');
+  expect(last).toContain('42');
+  expect(last).not.toContain('large snippet');
+});

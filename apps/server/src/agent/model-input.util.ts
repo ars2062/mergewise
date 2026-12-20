@@ -36,21 +36,16 @@ export const redactSecrets = (text: string) =>
 export const wrapUntrusted = (source: string, text: string) =>
   `<untrusted source="${source.replace(/"/g, "'")}">\n${redactSecrets(text).replace(/<\/untrusted>/gi, '</ untrusted>')}\n</untrusted>`;
 
-const pad = (value: number | undefined) =>
-  (value === undefined ? '' : String(value)).padStart(4);
+export const DIFF_ANCHORS =
+  'Use positive numbers from diff prefixes. For +N (added) or M:N (unchanged), use line N. For -N (deleted), use oldLine N. M is the original line number.';
 
 const formatLine = (line: DiffLine) => {
-  const oldLine = line.kind === 'added' ? undefined : line.oldLine;
-  const newLine = line.kind === 'removed' ? undefined : line.newLine;
-  const marker =
-    line.kind === 'added' ? '+' : line.kind === 'removed' ? '-' : ' ';
-  return `${pad(oldLine)} ${pad(newLine)} ${marker} ${line.text}`;
+  if (line.kind === 'added') return `+${line.newLine} ${line.text}`;
+  if (line.kind === 'removed') return `-${line.oldLine} ${line.text}`;
+  return `${line.oldLine}:${line.newLine} ${line.text}`;
 };
 
-/**
- * Renders a unified diff with explicit numbers: old line, new line, marker, text. A jump in new
- * line numbers between hunks shows as `⋮`. This is what anchors refer to.
- */
+/** Renders additions as +new, removals as -old and context as old:new. */
 export const formatDiff = (diff: string) => {
   const output: string[] = [];
   let lastNewLine: number | undefined;
