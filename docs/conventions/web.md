@@ -114,3 +114,7 @@ The project's Memory tab uses shared memory schemas and the reusable `MemoryEdit
 The project Merge requests tab links to the latest run. Keep role checks in sync with server routes. Show the original and proposed text before applying manual autofill.
 
 Use the server’s `canCompact` flag for manual review compaction. Offer it alongside resume and in the admin limit form. Show history estimates separately from cumulative usage.
+
+### Agent trace
+
+Show agent messages inline. Group consecutive tool calls into a collapsed “Used N tools” disclosure; agent messages separate groups. Each call has its own collapsed, keyboard-accessible technical details. Keep group identity stable as new calls arrive, preserve both expansion levels, and show error counts and a short error preview in collapsed group summaries. Keep complete input/output payloads copyable and errors visible while collapsed. Use page scrolling: active traces follow the latest activity until the user scrolls up, expands details or selects Go to top. Follow latest resumes following; polling and tab changes preserve expanded details and follow state. Keep status visible below the app header and floating controls confined to the active trace tab. Use immediate scroll positioning to respect reduced motion.
